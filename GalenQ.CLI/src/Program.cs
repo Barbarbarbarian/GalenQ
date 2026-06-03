@@ -1,6 +1,7 @@
 using System.CommandLine;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
+using GalenQ.Core.EuropePmc;
 
 var rootCmd = new RootCommand("GalenQ — 学术文献检索工具");
 
@@ -99,7 +100,8 @@ var databasesCmd = new Command("databases", "列出支持的数据库");
 databasesCmd.SetAction(_ =>
 {
     Console.WriteLine("支持的数据库：");
-    Console.WriteLine("  pubmed    PubMed — 生物医学文献数据库（NCBI）");
+    Console.WriteLine("  pubmed      PubMed — 生物医学文献数据库（NCBI）");
+    Console.WriteLine("  europepmc   Europe PMC — 欧洲生物医学文献数据库（EMBL-EBI）");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -108,6 +110,7 @@ static ILiteratureService? CreateService(string db)
     return db.ToLowerInvariant() switch
     {
         "pubmed" => new PubMedService(new HttpClient()),
+        "europepmc" => new EuropePmcService(new HttpClient()),
         _ => null,
     };
 }

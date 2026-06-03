@@ -1,0 +1,176 @@
+using System.Text.Json;
+using GalenQ.Core.Literature;
+
+namespace GalenQ.Core.EuropePmc;
+
+public class EuropePmcService : ILiteratureService
+{
+    private const string BaseUrl = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
+
+    private readonly HttpClient _http;
+
+    public string DatabaseName => "europepmc";
+
+    public EuropePmcService(HttpClient http)
+    {
+        _http = http;
+    }
+
+    public async Task<SearchResult> SearchAsync(SearchRequest request)
+    {
+        var queryParams = new Dictionary<string, string>
+        {
+            ["query"] = request.Query,
+            ["format"] = "json",
+            ["resultType"] = "core",
+            ["pageSize"] = request.MaxResults.ToString(),
+        };
+
+        if (request.Sort?.ToLowerInvariant() == "pub_date")
+            queryParams["sort"] = "PUBLICATION_DATE";
+        else if (request.Sort?.ToLowerInvariant() == "cited")
+            queryParams["sort"] = "CITED";
+        // 默认 RELEVANCE
+
+        var url = BuildUrl(queryParams);
+        var json = await _http.GetStringAsync(url);
+        return ParseSearchResponse(json, request);
+    }
+
+    public async Task<Article?> FetchArticleAsync(string id)
+    {
+        var queryParams = new Dictionary<string, string>
+        {
+            ["query"] = $"EXT_ID:{id}",
+            ["format"] = "json",
+            ["resultType"] = "core",
+            ["pageSize"] = "1",
+        };
+
+        var url = BuildUrl(queryParams);
+        var json = await _http.GetStringAsync(url);
+        var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id });
+
+        return result.Articles.Count > 0 ? result.Articles[0] : null;
+    }
+
+    private static SearchResult ParseSearchResponse(string json, SearchRequest request)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var hitCount = root.TryGetProperty("hitCount", out var hitCountEl)
+            ? hitCountEl.GetInt32()
+            : 0;
+
+        var articles = new List<Article>();
+
+        if (root.TryGetProperty("resultList", out var resultList) &&
+            resultList.TryGetProperty("result", out var results))
+        {
+            foreach (var item in results.EnumerateArray())
+            {
+                articles.Add(ParseArticle(item));
+            }
+        }
+
+        return new SearchResult
+        {
+            TotalCount = hitCount,
+            Articles = articles,
+            Query = request.Query,
+            Database = "europepmc",
+        };
+    }
+
+    private static Article ParseArticle(JsonElement item)
+    {
+        var pmid = item.GetPropertyOrNull("pmid")?.GetString()
+                   ?? item.GetPropertyOrNull("id")?.GetString();
+
+        return new Article
+        {
+            Id = pmid ?? "",
+            Pmid = pmid,
+            Title = StripHtml(item.GetPropertyOrNull("title")?.GetString()),
+            Abstract = ParseAbstract(item),
+            Authors = ParseAuthors(item).ToArray(),
+            Journal = item.GetPropertyOrNull("journalTitle")?.GetString()
+                      ?? item.GetPropertyOrNull("journalInfo")?.GetPropertyOrNull("journal")?.GetPropertyOrNull("title")?.GetString(),
+            PublicationDate = item.GetPropertyOrNull("firstPublicationDate")?.GetString()
+                              ?? item.GetPropertyOrNull("pubYear")?.GetString(),
+            Doi = item.GetPropertyOrNull("doi")?.GetString(),
+            Url = pmid is not null ? $"https://europepmc.org/article/MED/{pmid}" : null,
+            Database = "europepmc",
+        };
+    }
+
+    private static string? ParseAbstract(JsonElement item)
+    {
+        var text = item.GetPropertyOrNull("abstractText")?.GetString();
+        if (text is null) return null;
+
+        // Europe PMC 的 abstract 包含 HTML 标签（<h4>、<p> 等），需要清理
+        return StripHtmlTags(text);
+    }
+
+    private static IEnumerable<string> ParseAuthors(JsonElement item)
+    {
+        var authorList = item.GetPropertyOrNull("authorList");
+        if (authorList is null) yield break;
+
+        var authorsEl = authorList.Value.GetPropertyOrNull("author");
+        if (authorsEl is null) yield break;
+
+        foreach (var author in authorsEl.Value.EnumerateArray())
+        {
+            var fullName = author.GetPropertyOrNull("fullName")?.GetString();
+            if (fullName is not null) yield return fullName;
+        }
+    }
+
+    private static string StripHtml(string? input)
+    {
+        if (input is null) return "";
+        // 去掉 HTML 标签
+        return System.Text.RegularExpressions.Regex.Replace(input, "<[^>]*>", "").Trim();
+    }
+
+    private static string? StripHtmlTags(string? input)
+    {
+        if (input is null) return null;
+        // 替换块级标签为换行，去掉其他标签
+        var result = input
+            .Replace("<h4>", "")
+            .Replace("</h4>", ":\n")
+            .Replace("<p>", "")
+            .Replace("</p>", "\n\n")
+            .Replace("<i>", "")
+            .Replace("</i>", "")
+            .Replace("<b>", "")
+            .Replace("</b>", "")
+            .Replace("<sub>", "")
+            .Replace("</sub>", "")
+            .Replace("<sup>", "")
+            .Replace("</sup>", "")
+            .Replace("<u>", "")
+            .Replace("</u>", "");
+
+        return System.Text.RegularExpressions.Regex.Replace(result, "<[^>]*>", "").Trim();
+    }
+
+    private static string BuildUrl(Dictionary<string, string> queryParams)
+    {
+        var query = string.Join("&", queryParams.Select(kv =>
+            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
+        return $"{BaseUrl}?{query}";
+    }
+}
+
+internal static class JsonElementExtensions
+{
+    public static JsonElement? GetPropertyOrNull(this JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var value) ? value : null;
+    }
+}

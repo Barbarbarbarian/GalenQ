@@ -32,10 +32,6 @@ GalenQ.sln
 └── GalenQ.Tests/          # xUnit 测试项目 — 引用 GalenQ.Core
 ```
 
-## 模板系统
-
-本项目也是 `dotnet new` 模板（shortName: `mcp-cli`）。`sourceName` 为 `GalenQ`，`dotnet new mcp-cli -n MyApp` 时会自动替换所有文件名和内容中的 `GalenQ`。
-
 ## 关键约定
 
 - **AOT 编译**：CLI 和 MCP 均使用 `<PublishAot>true</PublishAot>`，附带 `<InvariantGlobalization>true</InvariantGlobalization>`

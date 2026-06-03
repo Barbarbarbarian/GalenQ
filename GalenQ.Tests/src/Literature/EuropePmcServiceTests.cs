@@ -1,0 +1,188 @@
+using System.Net;
+using GalenQ.Core.EuropePmc;
+
+namespace GalenQ.Tests.Literature;
+
+public class EuropePmcServiceTests
+{
+    [Fact]
+    public async Task SearchAsync_ReturnsArticles_WhenApiReturnsResults()
+    {
+        var json = """
+        {
+            "hitCount": 2,
+            "resultList": {
+                "result": [
+                    {
+                        "id": "12345678",
+                        "pmid": "12345678",
+                        "source": "MED",
+                        "title": "Test <b>Article</b> Title",
+                        "authorString": "Smith J, Doe J",
+                        "authorList": {
+                            "author": [
+                                { "fullName": "Smith J", "lastName": "Smith", "initials": "J" },
+                                { "fullName": "Doe J", "lastName": "Doe", "initials": "J" }
+                            ]
+                        },
+                        "journalTitle": "Test Journal",
+                        "pubYear": "2025",
+                        "firstPublicationDate": "2025-03-15",
+                        "doi": "10.1000/test123",
+                        "abstractText": "<h4>Background</h4>Test background.<p>More details.</p><h4>Methods</h4>Test methods.",
+                        "citedByCount": 42,
+                        "isOpenAccess": "Y",
+                        "inEPMC": "Y",
+                        "hasPDF": "Y"
+                    },
+                    {
+                        "id": "87654321",
+                        "pmid": "87654321",
+                        "source": "MED",
+                        "title": "Second Article",
+                        "authorList": {
+                            "author": [
+                                { "fullName": "Lee A", "lastName": "Lee", "initials": "A" }
+                            ]
+                        },
+                        "journalTitle": "Another Journal",
+                        "pubYear": "2024",
+                        "firstPublicationDate": "2024-06-01",
+                        "doi": "10.1000/test456"
+                    }
+                ]
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "test",
+            MaxResults = 10,
+        });
+
+        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(2, result.Articles.Count);
+
+        var first = result.Articles[0];
+        Assert.Equal("12345678", first.Id);
+        Assert.Equal("12345678", first.Pmid);
+        Assert.Equal("Test Article Title", first.Title);
+        Assert.Contains("Background:", first.Abstract);
+        Assert.Contains("Test background.", first.Abstract);
+        Assert.Contains("Methods:", first.Abstract);
+        Assert.Contains("Test methods.", first.Abstract);
+        Assert.Equal("Smith J", first.Authors[0]);
+        Assert.Equal("Doe J", first.Authors[1]);
+        Assert.Equal("Test Journal", first.Journal);
+        Assert.Equal("2025-03-15", first.PublicationDate);
+        Assert.Equal("10.1000/test123", first.Doi);
+        Assert.Equal("https://europepmc.org/article/MED/12345678", first.Url);
+
+        var second = result.Articles[1];
+        Assert.Equal("87654321", second.Id);
+        Assert.Equal("Second Article", second.Title);
+        Assert.Equal("Lee A", second.Authors[0]);
+        Assert.Equal("2024-06-01", second.PublicationDate);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ReturnsEmpty_WhenNoResults()
+    {
+        var json = """
+        {
+            "hitCount": 0,
+            "resultList": {
+                "result": []
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "nonexistent",
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.Empty(result.Articles);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_ReturnsSingleArticle()
+    {
+        var json = """
+        {
+            "hitCount": 1,
+            "resultList": {
+                "result": [
+                    {
+                        "id": "99999999",
+                        "pmid": "99999999",
+                        "title": "Single Article",
+                        "authorList": { "author": [] }
+                    }
+                ]
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var article = await service.FetchArticleAsync("99999999");
+
+        Assert.NotNull(article);
+        Assert.Equal("99999999", article.Pmid);
+        Assert.Equal("Single Article", article.Title);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_ReturnsNull_WhenNotFound()
+    {
+        var json = """
+        {
+            "hitCount": 0,
+            "resultList": {
+                "result": []
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var article = await service.FetchArticleAsync("99999999");
+
+        Assert.Null(article);
+    }
+
+    private class MockHttpHandler : HttpMessageHandler
+    {
+        private readonly string _responseJson;
+
+        public MockHttpHandler(string responseJson)
+        {
+            _responseJson = responseJson;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_responseJson),
+            });
+        }
+    }
+}
