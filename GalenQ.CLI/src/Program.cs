@@ -3,6 +3,7 @@ using System.Text;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
 using GalenQ.Core.EuropePmc;
+using GalenQ.Core.ClinicalTrials;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -103,8 +104,9 @@ var databasesCmd = new Command("databases", "List supported databases");
 databasesCmd.SetAction(_ =>
 {
     Console.WriteLine("Supported databases:");
-    Console.WriteLine("  pubmed      PubMed — biomedical literature database (NCBI)");
-    Console.WriteLine("  europepmc   Europe PMC — biomedical literature database (EMBL-EBI)");
+    Console.WriteLine("  pubmed           PubMed — biomedical literature database (NCBI)");
+    Console.WriteLine("  europepmc        Europe PMC — biomedical literature database (EMBL-EBI)");
+    Console.WriteLine("  clinicaltrials   ClinicalTrials.gov — clinical trial registry (NLM)");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -114,6 +116,7 @@ static ILiteratureService? CreateService(string db)
     {
         "pubmed" => new PubMedService(new HttpClient()),
         "europepmc" => new EuropePmcService(new HttpClient()),
+        "clinicaltrials" => new ClinicalTrialsService(new HttpClient()),
         _ => null,
     };
 }

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using GalenQ.Core.ClinicalTrials;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
@@ -11,12 +12,13 @@ internal class LiteratureTools
     {
         ["pubmed"] = new PubMedService(_http),
         ["europepmc"] = new EuropePmcService(_http),
+        ["clinicaltrials"] = new ClinicalTrialsService(_http),
     };
 
     [McpServerTool]
-    [Description("搜索学术文献，返回文章标题、摘要、作者等详细信息。支持数据库: pubmed, europepmc")]
+    [Description("搜索学术文献，返回文章标题、摘要、作者等详细信息。支持数据库: pubmed, europepmc, clinicaltrials")]
     public async Task<string> SearchLiterature(
-        [Description("数据库名称（当前支持: pubmed, europepmc）")]
+        [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials）")]
         string database,
         [Description("搜索关键词，如 'asthma treatment'")]
         string query,
@@ -79,7 +81,7 @@ internal class LiteratureTools
     [McpServerTool]
     [Description("获取单篇学术文献的完整摘要详情")]
     public async Task<string> FetchArticle(
-        [Description("数据库名称（当前支持: pubmed, europepmc）")]
+        [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials）")]
         string database,
         [Description("文献 ID（PubMed 的 PMID）")]
         string id)
