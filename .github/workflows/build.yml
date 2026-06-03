@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -16,3 +17,35 @@ jobs:
           dotnet-version: "10.0.x"
       - run: dotnet build --nologo
       - run: dotnet test --nologo
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: win-x64
+            os: windows-latest
+          - rid: osx-arm64
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish CLI
+        run: dotnet publish GalenQ.CLI/GalenQ.CLI.csproj -c Release -r ${{ matrix.rid }} --nologo
+      - name: Publish MCP
+        run: dotnet publish GalenQ.MCP/GalenQ.MCP.csproj -c Release -r ${{ matrix.rid }} --nologo
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GalenQ-${{ matrix.rid }}
+          path: |
+            GalenQ.CLI/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ
+            GalenQ.CLI/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ.exe
+            GalenQ.MCP/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ-MCP
+            GalenQ.MCP/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ-MCP.exe
