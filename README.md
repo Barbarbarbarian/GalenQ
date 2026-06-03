@@ -46,3 +46,11 @@ dotnet test
 ## 许可证
 
 MIT
+
+## Acknowledgements
+
+This project relies on the following freely available data sources:
+
+- **PubMed** — National Center for Biotechnology Information (NCBI), U.S. National Library of Medicine. Funded by U.S. taxpayers through federal government appropriations.
+- **Europe PMC** — European Bioinformatics Institute (EMBL-EBI). Funded by European taxpayers through the European Commission and national research funders.
+- **ClinicalTrials.gov** — U.S. National Library of Medicine. Funded by U.S. taxpayers through federal government appropriations.
