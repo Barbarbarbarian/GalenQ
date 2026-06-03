@@ -29,21 +29,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: GalenQ-linux-x64
-          path: release/linux-x64
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: GalenQ-win-x64
-          path: release/win-x64
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: GalenQ-osx-arm64
-          path: release/osx-arm64
       - name: Publish CLI + MCP (linux-x64)
         shell: pwsh
         run: pwsh -File ./Publish.ps1 -Version "${{ github.ref_name }}"
@@ -52,10 +37,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ github.ref_name }}"
-          dir="Publish/$tag/linux-x64"
+          ver="${tag#v}"
+          dir="Publish/$ver/linux-x64"
           gh release create "$tag" --generate-notes --repo "${{ github.repository }}" || true
           if [ -d "$dir" ]; then
-            gh release upload "$tag" "$dir"/**/* --repo "${{ github.repository }}" --clobber
+            find "$dir" -type f -exec gh release upload "$tag" {} --repo "${{ github.repository }}" --clobber \;
           fi
 
   publish-win:
@@ -76,9 +62,12 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          $dir = "Publish/$tag/win-x64"
+          $ver = $tag -replace "^v", ""
+          $dir = "Publish/$ver/win-x64"
           if (Test-Path $dir) {
-            gh release upload $tag "$dir/**/*" --repo "${{ github.repository }}" --clobber
+            Get-ChildItem -Path $dir -Recurse -File | ForEach-Object {
+              gh release upload $tag $_.FullName --repo "${{ github.repository }}" --clobber
+            }
           }
 
   publish-macos:
@@ -98,7 +87,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ github.ref_name }}"
-          dir="Publish/$tag/osx-arm64"
+          ver="${tag#v}"
+          dir="Publish/$ver/osx-arm64"
           if [ -d "$dir" ]; then
-            gh release upload "$tag" "$dir"/**/* --repo "${{ github.repository }}" --clobber
+            find "$dir" -type f -exec gh release upload "$tag" {} --repo "${{ github.repository }}" --clobber \;
           fi
