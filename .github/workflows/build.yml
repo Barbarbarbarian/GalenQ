@@ -54,9 +54,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: GalenQ-*
-          path: release
-          merge-multiple: false
+          name: GalenQ-linux-x64
+          path: release/linux-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: GalenQ-win-x64
+          path: release/win-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: GalenQ-osx-arm64
+          path: release/osx-arm64
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
