@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    发布 GalenQ（MCP Server + CLI）当前平台 AOT 产物。
+    发布 GalenQ（MCP Server + CLI + Skill）当前平台 AOT 产物。
 
 .PARAMETER Version
     版本号，格式 x.y.z（如 1.0.0）。必选。
@@ -46,6 +46,9 @@ $failCount = 0
 
 Write-Host "=== $rid ===" -ForegroundColor Cyan
 
+# 收集可执行文件路径
+$exePaths = @{}
+
 foreach ($proj in $projects) {
     $projPath = Join-Path $root $proj.Path
     $projDir = Split-Path $projPath -Parent
@@ -55,7 +58,7 @@ foreach ($proj in $projects) {
 
     try {
         # 清理 AOT 中间文件，避免 linker PDB 冲突
-        $nativeDir = Join-Path $root $projDir "obj/Release/net10.0/$rid/native"
+        $nativeDir = Join-Path $projDir "obj/Release/net10.0/$rid/native"
         Remove-Item "$nativeDir/*" -Recurse -Force -ErrorAction SilentlyContinue
 
         dotnet publish $projPath -c Release -r $rid --nologo -v quiet 2>$null
@@ -64,8 +67,7 @@ foreach ($proj in $projects) {
         }
 
         # 定位产物目录
-        $publishOutput = Join-Path $root (Split-Path $proj.Path -Parent) |
-                         Join-Path -ChildPath "bin/Release/net10.0/$rid/publish"
+        $publishOutput = Join-Path $projDir "bin/Release/net10.0/$rid/publish"
 
         # 确定可执行文件名
         $exeName = if ($rid.StartsWith('win')) { "$($proj.Exe).exe" } else { $proj.Exe }
@@ -75,12 +77,7 @@ foreach ($proj in $projects) {
             throw "未找到产物: $exePath"
         }
 
-        # AOT 编译产物为单文件，无需额外复制原生库
-        # 复制到版本目录和 Latest 目录
-        foreach ($dest in @($ridVersionDir, $ridLatestDir)) {
-            New-Item -ItemType Directory -Path $dest -Force | Out-Null
-            Copy-Item $exePath $dest -Force
-        }
+        $exePaths[$proj.Name] = $exePath
 
         $size = (Get-Item $exePath).Length
         $sizeMB = [math]::Round($size / 1MB, 1)
@@ -92,6 +89,79 @@ foreach ($proj in $projects) {
         Write-Host "    $_" -ForegroundColor Red
         $failCount++
     }
+}
+
+# 构建平台目录结构
+if ($successCount -gt 0) {
+    foreach ($dest in @($ridVersionDir, $ridLatestDir)) {
+        # CLI
+        $cliDir = Join-Path $dest "CLI"
+        New-Item -ItemType Directory -Path $cliDir -Force | Out-Null
+        if ($exePaths.ContainsKey('GalenQ.CLI')) {
+            $cliExeName = Split-Path $exePaths['GalenQ.CLI'] -Leaf
+            Copy-Item $exePaths['GalenQ.CLI'] (Join-Path $cliDir $cliExeName) -Force
+        }
+
+        # MCP
+        $mcpDir = Join-Path $dest "MCP"
+        New-Item -ItemType Directory -Path $mcpDir -Force | Out-Null
+        if ($exePaths.ContainsKey('GalenQ.MCP')) {
+            $mcpExeName = Split-Path $exePaths['GalenQ.MCP'] -Leaf
+            Copy-Item $exePaths['GalenQ.MCP'] (Join-Path $mcpDir $mcpExeName) -Force
+        }
+
+        # Skill
+        $skillDir = Join-Path $dest "Skill"
+        $skillBinDir = Join-Path $skillDir "bin"
+        $skillAssetsDir = Join-Path $skillDir "assets"
+        New-Item -ItemType Directory -Path $skillBinDir -Force | Out-Null
+        New-Item -ItemType Directory -Path $skillAssetsDir -Force | Out-Null
+
+        if ($exePaths.ContainsKey('GalenQ.CLI')) {
+            $cliExeName = Split-Path $exePaths['GalenQ.CLI'] -Leaf
+            Copy-Item $exePaths['GalenQ.CLI'] (Join-Path $skillBinDir $cliExeName) -Force
+        }
+
+        # 复制 Skill 模板文件
+        $skillTemplateDir = Join-Path $root "SkillTemplate"
+        if (Test-Path $skillTemplateDir) {
+            Copy-Item (Join-Path $skillTemplateDir "SKILL.md") (Join-Path $skillDir "SKILL.md") -Force
+        }
+
+        # 复制 assets 目录
+        $skillTemplateAssetsDir = Join-Path $skillTemplateDir "assets"
+        if (Test-Path $skillTemplateAssetsDir) {
+            Get-ChildItem -Path $skillTemplateAssetsDir -File -Recurse | ForEach-Object {
+                $relativePath = [System.IO.Path]::GetRelativePath($skillTemplateAssetsDir, $_.FullName)
+                $targetFile = Join-Path $skillAssetsDir $relativePath
+                $targetDir = Split-Path $targetFile -Parent
+                New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+                Copy-Item $_.FullName $targetFile -Force
+            }
+        }
+
+        # Unix 上加可执行权限
+        if (-not $rid.StartsWith('win') -and -not $IsWindows) {
+            $cliExe = Get-ChildItem -File $cliDir | Select-Object -First 1
+            if ($cliExe) { chmod +x $cliExe.FullName }
+            $skillCliExe = Get-ChildItem -File $skillBinDir | Select-Object -First 1
+            if ($skillCliExe) { chmod +x $skillCliExe.FullName }
+        }
+    }
+
+    # 显示产物结构
+    Write-Host "`n  --- 产物结构 ---" -ForegroundColor DarkGray
+    Write-Host "  $ridVersionDir/" -ForegroundColor DarkGray
+    Write-Host "  ├── CLI/" -ForegroundColor DarkGray
+    Write-Host "  │   └── GalenQ.exe" -ForegroundColor DarkGray
+    Write-Host "  ├── MCP/" -ForegroundColor DarkGray
+    Write-Host "  │   └── GalenQ-MCP.exe" -ForegroundColor DarkGray
+    Write-Host "  └── Skill/" -ForegroundColor DarkGray
+    Write-Host "      ├── bin/" -ForegroundColor DarkGray
+    Write-Host "      │   └── GalenQ.exe" -ForegroundColor DarkGray
+    Write-Host "      ├── assets/" -ForegroundColor DarkGray
+    Write-Host "      │   └── (skill 资源文件)" -ForegroundColor DarkGray
+    Write-Host "      └── SKILL.md" -ForegroundColor DarkGray
 }
 
 $stopwatch.Stop()
