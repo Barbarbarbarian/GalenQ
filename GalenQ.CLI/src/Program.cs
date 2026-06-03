@@ -1,16 +1,19 @@
 using System.CommandLine;
+using System.Text;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
 using GalenQ.Core.EuropePmc;
 
-var rootCmd = new RootCommand("GalenQ — 学术文献检索工具");
+Console.OutputEncoding = Encoding.UTF8;
 
-// search 命令
-var searchCmd = new Command("search", "搜索文献");
-var dbArg = new Argument<string>("database") { Description = "数据库名称（如 pubmed）" };
-var queryArg = new Argument<string>("query") { Description = "搜索关键词" };
-var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "返回结果最大数量" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "排序方式（relevance / pub_date）" };
+var rootCmd = new RootCommand("GalenQ — academic literature search tool");
+
+// search command
+var searchCmd = new Command("search", "Search academic literature");
+var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
+var queryArg = new Argument<string>("query") { Description = "Search query" };
+var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date)" };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
@@ -25,7 +28,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var service = CreateService(db);
     if (service is null)
     {
-        Console.Error.WriteLine($"不支持的数据库: {db}");
+        Console.Error.WriteLine($"Unsupported database: {db}");
         return;
     }
 
@@ -37,17 +40,17 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         Sort = sort,
     });
 
-    Console.WriteLine($"共找到 {result.TotalCount} 条结果（显示前 {result.Articles.Count} 条）\n");
+    Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})\n");
     foreach (var article in result.Articles)
     {
         Console.WriteLine($"--- PMID: {article.Pmid} ---");
-        Console.WriteLine($"标题: {article.Title}");
+        Console.WriteLine($"Title: {article.Title}");
         if (article.Authors.Length > 0)
-            Console.WriteLine($"作者: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " 等" : "")}");
+            Console.WriteLine($"Authors: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " et al." : "")}");
         if (article.Journal is not null)
-            Console.WriteLine($"期刊: {article.Journal}");
+            Console.WriteLine($"Journal: {article.Journal}");
         if (article.PublicationDate is not null)
-            Console.WriteLine($"日期: {article.PublicationDate}");
+            Console.WriteLine($"Date: {article.PublicationDate}");
         if (article.Doi is not null)
             Console.WriteLine($"DOI: {article.Doi}");
         Console.WriteLine();
@@ -55,10 +58,10 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 });
 rootCmd.Subcommands.Add(searchCmd);
 
-// fetch 命令
-var fetchCmd = new Command("fetch", "获取文献摘要");
-var fetchDbArg = new Argument<string>("database") { Description = "数据库名称（如 pubmed）" };
-var fetchIdArg = new Argument<string>("id") { Description = "文献 ID（如 PMID）" };
+// fetch command
+var fetchCmd = new Command("fetch", "Fetch article details");
+var fetchDbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
+var fetchIdArg = new Argument<string>("id") { Description = "Article ID (e.g. PMID)" };
 fetchCmd.Arguments.Add(fetchDbArg);
 fetchCmd.Arguments.Add(fetchIdArg);
 fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
@@ -69,39 +72,39 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var service = CreateService(db);
     if (service is null)
     {
-        Console.Error.WriteLine($"不支持的数据库: {db}");
+        Console.Error.WriteLine($"Unsupported database: {db}");
         return;
     }
 
     var article = await service.FetchArticleAsync(id);
     if (article is null)
     {
-        Console.Error.WriteLine($"未找到文献: {id}");
+        Console.Error.WriteLine($"Article not found: {id}");
         return;
     }
 
     Console.WriteLine($"--- PMID: {article.Pmid} ---");
-    Console.WriteLine($"标题: {article.Title}");
+    Console.WriteLine($"Title: {article.Title}");
     if (article.Authors.Length > 0)
-        Console.WriteLine($"作者: {string.Join(", ", article.Authors)}");
+        Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
     if (article.Journal is not null)
-        Console.WriteLine($"期刊: {article.Journal}");
+        Console.WriteLine($"Journal: {article.Journal}");
     if (article.PublicationDate is not null)
-        Console.WriteLine($"日期: {article.PublicationDate}");
+        Console.WriteLine($"Date: {article.PublicationDate}");
     if (article.Doi is not null)
         Console.WriteLine($"DOI: {article.Doi}");
     if (article.Abstract is not null)
-        Console.WriteLine($"\n摘要:\n{article.Abstract}");
+        Console.WriteLine($"\nAbstract:\n{article.Abstract}");
 });
 rootCmd.Subcommands.Add(fetchCmd);
 
-// databases 命令
-var databasesCmd = new Command("databases", "列出支持的数据库");
+// databases command
+var databasesCmd = new Command("databases", "List supported databases");
 databasesCmd.SetAction(_ =>
 {
-    Console.WriteLine("支持的数据库：");
-    Console.WriteLine("  pubmed      PubMed — 生物医学文献数据库（NCBI）");
-    Console.WriteLine("  europepmc   Europe PMC — 欧洲生物医学文献数据库（EMBL-EBI）");
+    Console.WriteLine("Supported databases:");
+    Console.WriteLine("  pubmed      PubMed — biomedical literature database (NCBI)");
+    Console.WriteLine("  europepmc   Europe PMC — biomedical literature database (EMBL-EBI)");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -122,6 +125,6 @@ try
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine($"错误: {ex.Message}");
+    Console.Error.WriteLine($"Error: {ex.Message}");
     return 1;
 }

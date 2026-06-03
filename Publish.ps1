@@ -110,33 +110,24 @@ if ($successCount -gt 0) {
             Copy-Item $exePaths['GalenQ.MCP'] (Join-Path $mcpDir $mcpExeName) -Force
         }
 
-        # Skill
-        $skillDir = Join-Path $dest "Skill"
-        $skillBinDir = Join-Path $skillDir "bin"
-        $skillAssetsDir = Join-Path $skillDir "assets"
-        New-Item -ItemType Directory -Path $skillBinDir -Force | Out-Null
-        New-Item -ItemType Directory -Path $skillAssetsDir -Force | Out-Null
+        # 遍历 SkillTemplate 下所有 skill，逐个部署
+        $skillTemplateRoot = Join-Path $root "SkillTemplate"
+        if (Test-Path $skillTemplateRoot) {
+            Get-ChildItem -Directory $skillTemplateRoot | ForEach-Object {
+                $skillName = $_.Name
+                $skillDir = Join-Path $dest $skillName
+                $skillBinDir = Join-Path $skillDir "bin"
+                New-Item -ItemType Directory -Path $skillBinDir -Force | Out-Null
 
-        if ($exePaths.ContainsKey('GalenQ.CLI')) {
-            $cliExeName = Split-Path $exePaths['GalenQ.CLI'] -Leaf
-            Copy-Item $exePaths['GalenQ.CLI'] (Join-Path $skillBinDir $cliExeName) -Force
-        }
+                if ($exePaths.ContainsKey('GalenQ.CLI')) {
+                    $cliExeName = Split-Path $exePaths['GalenQ.CLI'] -Leaf
+                    Copy-Item $exePaths['GalenQ.CLI'] (Join-Path $skillBinDir $cliExeName) -Force
+                }
 
-        # 复制 Skill 模板文件
-        $skillTemplateDir = Join-Path $root "SkillTemplate"
-        if (Test-Path $skillTemplateDir) {
-            Copy-Item (Join-Path $skillTemplateDir "SKILL.md") (Join-Path $skillDir "SKILL.md") -Force
-        }
-
-        # 复制 assets 目录
-        $skillTemplateAssetsDir = Join-Path $skillTemplateDir "assets"
-        if (Test-Path $skillTemplateAssetsDir) {
-            Get-ChildItem -Path $skillTemplateAssetsDir -File -Recurse | ForEach-Object {
-                $relativePath = [System.IO.Path]::GetRelativePath($skillTemplateAssetsDir, $_.FullName)
-                $targetFile = Join-Path $skillAssetsDir $relativePath
-                $targetDir = Split-Path $targetFile -Parent
-                New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-                Copy-Item $_.FullName $targetFile -Force
+                $skillMd = Join-Path $_.FullName "SKILL.md"
+                if (Test-Path $skillMd) {
+                    Copy-Item $skillMd (Join-Path $skillDir "SKILL.md") -Force
+                }
             }
         }
 
@@ -144,8 +135,10 @@ if ($successCount -gt 0) {
         if (-not $rid.StartsWith('win') -and -not $IsWindows) {
             $cliExe = Get-ChildItem -File $cliDir | Select-Object -First 1
             if ($cliExe) { chmod +x $cliExe.FullName }
-            $skillCliExe = Get-ChildItem -File $skillBinDir | Select-Object -First 1
-            if ($skillCliExe) { chmod +x $skillCliExe.FullName }
+            Get-ChildItem -Directory $skillTemplateRoot | ForEach-Object {
+                $skillCliExe = Get-ChildItem -File (Join-Path $dest $_.Name "bin") | Select-Object -First 1
+                if ($skillCliExe) { chmod +x $skillCliExe.FullName }
+            }
         }
     }
 
@@ -156,12 +149,15 @@ if ($successCount -gt 0) {
     Write-Host "  │   └── GalenQ.exe" -ForegroundColor DarkGray
     Write-Host "  ├── MCP/" -ForegroundColor DarkGray
     Write-Host "  │   └── GalenQ-MCP.exe" -ForegroundColor DarkGray
-    Write-Host "  └── Skill/" -ForegroundColor DarkGray
-    Write-Host "      ├── bin/" -ForegroundColor DarkGray
-    Write-Host "      │   └── GalenQ.exe" -ForegroundColor DarkGray
-    Write-Host "      ├── assets/" -ForegroundColor DarkGray
-    Write-Host "      │   └── (skill 资源文件)" -ForegroundColor DarkGray
-    Write-Host "      └── SKILL.md" -ForegroundColor DarkGray
+    $skillTemplateRoot = Join-Path $root "SkillTemplate"
+    if (Test-Path $skillTemplateRoot) {
+        Get-ChildItem -Directory $skillTemplateRoot | ForEach-Object {
+            Write-Host "  └── $($_.Name)/" -ForegroundColor DarkGray
+            Write-Host "      ├── bin/" -ForegroundColor DarkGray
+            Write-Host "      │   └── GalenQ.exe" -ForegroundColor DarkGray
+            Write-Host "      └── SKILL.md" -ForegroundColor DarkGray
+        }
+    }
 }
 
 $stopwatch.Stop()
