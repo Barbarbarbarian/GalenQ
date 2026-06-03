@@ -28,16 +28,19 @@ read_when:
 
 ```bash
 # 搜索系统综述
-bin/GalenQ search pubmed "(<话题>) AND systematic review[sb]" --max 10
+bin/GalenQ search pubmed "(<topic>) AND systematic review[sb]" --max 10
 
 # 搜索荟萃分析
-bin/GalenQ search pubmed "(<话题>) AND meta-analysis[title]" --max 10
+bin/GalenQ search pubmed "(<topic>) AND meta-analysis[title]" --max 10
 
 # 按日期排序看最新文献
-bin/GalenQ search pubmed "<话题>" --max 5 --sort pub_date
+bin/GalenQ search pubmed "<topic>" --max 5 --sort pub_date
 
 # 搜索 Europe PMC（无需 API Key）
-bin/GalenQ search europepmc "<话题>" --max 10
+bin/GalenQ search europepmc "<topic>" --max 10
+
+# 搜索临床试验
+bin/GalenQ search clinicaltrials "<topic>" --max 10
 ```
 
 ## 阶段一：初稿写作
@@ -126,8 +129,11 @@ APA 参考文献格式：`Author, A. A., Author, B. B., & Author, C. C. (Year). 
 bin/GalenQ fetch pubmed <PMID>
 bin/GalenQ fetch europepmc <PMID>
 
+# 查看临床试验详情
+bin/GalenQ fetch clinicaltrials <NCT_ID>
+
 # 验证特定关键词
-bin/GalenQ search pubmed "<作者> <年份> <关键词>" --max 3
+bin/GalenQ search pubmed "<author> <year> <keywords>" --max 3
 ```
 
 ### 常见验证发现
@@ -150,10 +156,13 @@ bin/GalenQ search pubmed "<作者> <年份> <关键词>" --max 3
 
 ```bash
 # 在 Europe PMC 中做反向验证（查引用数）
-bin/GalenQ search europepmc "<关键词>" --max 20 --sort cited
+bin/GalenQ search europepmc "<keywords>" --max 20 --sort cited
 
 # 按出版日期排序找出遗漏的最新文献
-bin/GalenQ search pubmed "<话题>" --max 10 --sort pub_date
+bin/GalenQ search pubmed "<topic>" --max 10 --sort pub_date
+
+# 查找正在进行的相关临床试验
+bin/GalenQ search clinicaltrials "<topic>" --max 20
 ```
 
 ## 常见陷阱
