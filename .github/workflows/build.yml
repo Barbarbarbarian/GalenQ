@@ -18,19 +18,50 @@ jobs:
       - run: dotnet build --nologo
       - run: dotnet test --nologo
 
-  publish:
+  release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    strategy:
-      matrix:
-        include:
-          - rid: linux-x64
-            os: ubuntu-latest
-          - rid: win-x64
-            os: windows-latest
-          - rid: osx-arm64
-            os: macos-latest
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: GalenQ-linux-x64
+          path: release/linux-x64
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: GalenQ-win-x64
+          path: release/win-x64
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: GalenQ-osx-arm64
+          path: release/osx-arm64
+      - name: Publish CLI + MCP (linux-x64)
+        shell: pwsh
+        run: pwsh -File ./Publish.ps1 -Version "${{ github.ref_name }}"
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          dir="Publish/$tag/linux-x64"
+          gh release create "$tag" --generate-notes --repo "${{ github.repository }}" || true
+          if [ -d "$dir" ]; then
+            gh release upload "$tag" "$dir"/**/* --repo "${{ github.repository }}" --clobber
+          fi
+
+  publish-win:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -39,33 +70,35 @@ jobs:
       - name: Publish with Publish.ps1
         shell: pwsh
         run: pwsh -File ./Publish.ps1 -Version "${{ github.ref_name }}"
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: GalenQ-${{ matrix.rid }}
-          path: Publish/${{ github.ref_name }}/${{ matrix.rid }}/
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $dir = "Publish/$tag/win-x64"
+          if (Test-Path $dir) {
+            gh release upload $tag "$dir/**/*" --repo "${{ github.repository }}" --clobber
+          }
 
-  release:
+  publish-macos:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    needs: release
+    runs-on: macos-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          name: GalenQ-linux-x64
-          path: release/linux-x64
-      - uses: actions/download-artifact@v4
-        with:
-          name: GalenQ-win-x64
-          path: release/win-x64
-      - uses: actions/download-artifact@v4
-        with:
-          name: GalenQ-osx-arm64
-          path: release/osx-arm64
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release/**/*
-          generate_release_notes: true
+          dotnet-version: "10.0.x"
+      - name: Publish with Publish.ps1
+        shell: pwsh
+        run: pwsh -File ./Publish.ps1 -Version "${{ github.ref_name }}"
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          dir="Publish/$tag/osx-arm64"
+          if [ -d "$dir" ]; then
+            gh release upload "$tag" "$dir"/**/* --repo "${{ github.repository }}" --clobber
+          fi
