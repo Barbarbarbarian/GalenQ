@@ -14,9 +14,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
-# 验证版本号格式
-if ($Version -notmatch '^\d+\.\d+\.\d+$') {
-    Write-Error "版本号格式错误: '$Version'，期望 x.y.z（如 1.0.0）"
+# 验证版本号格式（支持 v 前缀）
+if ($Version -match '^v?\d+\.\d+\.\d+$') {
+    $Version = $Version -replace '^v', ''
+} else {
+    Write-Error "版本号格式错误: '$Version'，期望 x.y.z（如 1.0.0）或 vx.y.z"
     exit 1
 }
 

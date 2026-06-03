@@ -36,16 +36,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - name: Publish CLI
-        run: dotnet publish GalenQ.CLI/GalenQ.CLI.csproj -c Release -r ${{ matrix.rid }} --nologo
-      - name: Publish MCP
-        run: dotnet publish GalenQ.MCP/GalenQ.MCP.csproj -c Release -r ${{ matrix.rid }} --nologo
+      - name: Publish with Publish.ps1
+        shell: pwsh
+        run: pwsh -File ./Publish.ps1 -Version "${{ github.ref_name }}"
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: GalenQ-${{ matrix.rid }}
-          path: |
-            GalenQ.CLI/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ
-            GalenQ.CLI/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ.exe
-            GalenQ.MCP/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ-MCP
-            GalenQ.MCP/bin/Release/net10.0/${{ matrix.rid }}/publish/GalenQ-MCP.exe
+          path: Publish/${{ github.ref_name }}/${{ matrix.rid }}/
