@@ -1,0 +1,212 @@
+using System.Net;
+using System.Text.Json;
+using GalenQ.Core.PubMed;
+
+namespace GalenQ.Tests.Literature;
+
+public class PubMedServiceTests
+{
+    [Fact]
+    public async Task SearchAsync_ReturnsArticles_WhenApiReturnsResults()
+    {
+        var json = """
+        {
+            "esearchresult": {
+                "count": "2",
+                "idlist": ["12345678", "87654321"]
+            }
+        }
+        """;
+
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>12345678</PMID>
+                    <Article>
+                        <ArticleTitle>Test Article Title</ArticleTitle>
+                        <Abstract>
+                            <AbstractText Label="Background">Test background.</AbstractText>
+                            <AbstractText Label="Methods">Test methods.</AbstractText>
+                        </Abstract>
+                        <AuthorList>
+                            <Author>
+                                <LastName>Smith</LastName>
+                                <ForeName>John</ForeName>
+                            </Author>
+                            <Author>
+                                <LastName>Doe</LastName>
+                                <ForeName>Jane</ForeName>
+                            </Author>
+                        </AuthorList>
+                        <Journal>
+                            <Title>Test Journal</Title>
+                            <JournalIssue>
+                                <PubDate>
+                                    <Year>2025</Year>
+                                    <Month>Jan</Month>
+                                </PubDate>
+                            </JournalIssue>
+                        </Journal>
+                    </Article>
+                </MedlineCitation>
+                <PubmedData>
+                    <ArticleIdList>
+                        <ArticleId IdType="doi">10.1000/test123</ArticleId>
+                    </ArticleIdList>
+                </PubmedData>
+            </PubmedArticle>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>87654321</PMID>
+                    <Article>
+                        <ArticleTitle>Second Article</ArticleTitle>
+                        <AuthorList>
+                            <Author>
+                                <LastName>Lee</LastName>
+                                <ForeName>Alice</ForeName>
+                            </Author>
+                        </AuthorList>
+                        <Journal>
+                            <Title>Another Journal</Title>
+                            <JournalIssue>
+                                <PubDate>
+                                    <Year>2024</Year>
+                                </PubDate>
+                            </JournalIssue>
+                        </Journal>
+                    </Article>
+                </MedlineCitation>
+                <PubmedData>
+                    <ArticleIdList>
+                        <ArticleId IdType="doi">10.1000/test456</ArticleId>
+                    </ArticleIdList>
+                </PubmedData>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new MockHttpHandler(json, xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "test query",
+            MaxResults = 10,
+        });
+
+        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(2, result.Articles.Count);
+
+        var first = result.Articles[0];
+        Assert.Equal("12345678", first.Id);
+        Assert.Equal("12345678", first.Pmid);
+        Assert.Equal("Test Article Title", first.Title);
+        Assert.Contains("Background: Test background.", first.Abstract);
+        Assert.Contains("Smith", first.Authors[0]);
+        Assert.Contains("Doe", first.Authors[1]);
+        Assert.Equal("Test Journal", first.Journal);
+        Assert.Equal("2025-Jan", first.PublicationDate);
+        Assert.Equal("10.1000/test123", first.Doi);
+        Assert.Equal("https://pubmed.ncbi.nlm.nih.gov/12345678/", first.Url);
+
+        var second = result.Articles[1];
+        Assert.Equal("87654321", second.Id);
+        Assert.Equal("Second Article", second.Title);
+        Assert.Equal("Lee Alice", second.Authors[0]);
+        Assert.Equal("2024", second.PublicationDate);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ReturnsEmpty_WhenApiReturnsNoResults()
+    {
+        var json = """
+        {
+            "esearchresult": {
+                "count": "0",
+                "idlist": []
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json, "");
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "nonexistent",
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.Empty(result.Articles);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_ReturnsSingleArticle()
+    {
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>12345678</PMID>
+                    <Article>
+                        <ArticleTitle>Test Title</ArticleTitle>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("12345678");
+
+        Assert.NotNull(article);
+        Assert.Equal("12345678", article.Pmid);
+        Assert.Equal("Test Title", article.Title);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_ReturnsNull_WhenNotFound()
+    {
+        var xml = "<PubmedArticleSet></PubmedArticleSet>";
+
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("99999999");
+
+        Assert.Null(article);
+    }
+
+    private class MockHttpHandler : HttpMessageHandler
+    {
+        private readonly string _searchJson;
+        private readonly string _fetchXml;
+
+        public MockHttpHandler(string searchJson, string fetchXml)
+        {
+            _searchJson = searchJson;
+            _fetchXml = fetchXml;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var content = request.RequestUri?.AbsoluteUri.Contains("esearch") == true
+                ? _searchJson
+                : _fetchXml;
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(content),
+            });
+        }
+    }
+}

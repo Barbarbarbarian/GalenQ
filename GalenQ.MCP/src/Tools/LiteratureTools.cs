@@ -1,0 +1,117 @@
+using System.ComponentModel;
+using GalenQ.Core.Literature;
+using GalenQ.Core.PubMed;
+using ModelContextProtocol.Server;
+
+internal class LiteratureTools
+{
+    private static readonly HttpClient _http = new();
+    private static readonly Dictionary<string, ILiteratureService> _services = new()
+    {
+        ["pubmed"] = new PubMedService(_http),
+    };
+
+    [McpServerTool]
+    [Description("搜索学术文献，返回文章标题、摘要、作者等详细信息。支持数据库: pubmed")]
+    public async Task<string> SearchLiterature(
+        [Description("数据库名称（当前支持: pubmed）")]
+        string database,
+        [Description("搜索关键词，如 'asthma treatment'")]
+        string query,
+        [Description("返回结果最大数量（默认 20）")]
+        int maxResults = 20,
+        [Description("排序方式: relevance（最匹配）或 pub_date（出版日期）")]
+        string? sort = null)
+    {
+        if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
+        {
+            return $"不支持的数据库: {database}。支持的数据库: {string.Join(", ", _services.Keys)}";
+        }
+
+        var result = await service.SearchAsync(new SearchRequest
+        {
+            Database = database,
+            Query = query,
+            MaxResults = maxResults,
+            Sort = sort,
+        });
+
+        if (result.Articles.Count == 0)
+        {
+            return $"未找到与 '{query}' 相关的文献。";
+        }
+
+        var lines = new List<string>
+        {
+            $"共找到 {result.TotalCount} 条结果，显示前 {result.Articles.Count} 条",
+            "",
+        };
+
+        for (int i = 0; i < result.Articles.Count; i++)
+        {
+            var a = result.Articles[i];
+            lines.Add($"{i + 1}. PMID: {a.Pmid}");
+            lines.Add($"   标题: {a.Title}");
+            if (a.Authors.Length > 0)
+                lines.Add($"   作者: {string.Join(", ", a.Authors.Take(3))}{(a.Authors.Length > 3 ? " 等" : "")}");
+            if (a.Journal is not null)
+                lines.Add($"   期刊: {a.Journal}");
+            if (a.PublicationDate is not null)
+                lines.Add($"   日期: {a.PublicationDate}");
+            if (a.Doi is not null)
+                lines.Add($"   DOI: {a.Doi}");
+            if (a.Abstract is not null)
+            {
+                // 摘要较长时截断，避免 MCP 上下文过大
+                var abstractPreview = a.Abstract.Length > 300
+                    ? a.Abstract[..300] + "..."
+                    : a.Abstract;
+                lines.Add($"   摘要: {abstractPreview}");
+            }
+            lines.Add("");
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    [McpServerTool]
+    [Description("获取单篇学术文献的完整摘要详情")]
+    public async Task<string> FetchArticle(
+        [Description("数据库名称（当前支持: pubmed）")]
+        string database,
+        [Description("文献 ID（PubMed 的 PMID）")]
+        string id)
+    {
+        if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
+        {
+            return $"不支持的数据库: {database}。支持的数据库: {string.Join(", ", _services.Keys)}";
+        }
+
+        var article = await service.FetchArticleAsync(id);
+        if (article is null)
+        {
+            return $"未找到文献 ID: {id}";
+        }
+
+        var lines = new List<string>
+        {
+            $"PMID: {article.Pmid}",
+            $"标题: {article.Title}",
+        };
+
+        if (article.Authors.Length > 0)
+            lines.Add($"作者: {string.Join(", ", article.Authors)}");
+        if (article.Journal is not null)
+            lines.Add($"期刊: {article.Journal}");
+        if (article.PublicationDate is not null)
+            lines.Add($"日期: {article.PublicationDate}");
+        if (article.Doi is not null)
+            lines.Add($"DOI: {article.Doi}");
+        if (article.Url is not null)
+            lines.Add($"URL: {article.Url}");
+        if (article.Abstract is not null)
+            lines.Add($"\n摘要:\n{article.Abstract}");
+
+        return string.Join("\n", lines);
+    }
+}
