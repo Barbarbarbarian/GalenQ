@@ -44,7 +44,8 @@ jobs:
           dir="Publish/$ver/linux-x64"
           gh release create "$tag" --generate-notes --repo "${{ github.repository }}" || true
           if [ -d "$dir" ]; then
-            find "$dir" -type f -exec gh release upload "$tag" {} --repo "${{ github.repository }}" --clobber \;
+            cd "$dir" && zip -r "$OLDPWD/GalenQ-linux-x64.zip" .
+            gh release upload "$tag" "$OLDPWD/GalenQ-linux-x64.zip" --repo "${{ github.repository }}" --clobber
           fi
 
   publish-win:
@@ -70,9 +71,8 @@ jobs:
           $ver = $tag -replace "^v", ""
           $dir = "Publish/$ver/win-x64"
           if (Test-Path $dir) {
-            Get-ChildItem -Path $dir -Recurse -File | ForEach-Object {
-              gh release upload $tag $_.FullName --repo "${{ github.repository }}" --clobber
-            }
+            Compress-Archive -Path "$dir/*" -DestinationPath "GalenQ-win-x64.zip"
+            gh release upload $tag "GalenQ-win-x64.zip" --repo "${{ github.repository }}" --clobber
           }
 
   publish-macos:
@@ -97,5 +97,6 @@ jobs:
           ver="${tag#v}"
           dir="Publish/$ver/osx-arm64"
           if [ -d "$dir" ]; then
-            find "$dir" -type f -exec gh release upload "$tag" {} --repo "${{ github.repository }}" --clobber \;
+            cd "$dir" && zip -r "$OLDPWD/GalenQ-osx-arm64.zip" .
+            gh release upload "$tag" "$OLDPWD/GalenQ-osx-arm64.zip" --repo "${{ github.repository }}" --clobber
           fi
