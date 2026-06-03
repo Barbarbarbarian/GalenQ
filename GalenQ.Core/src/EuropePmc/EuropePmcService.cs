@@ -27,9 +27,9 @@ public class EuropePmcService : ILiteratureService
         };
 
         if (request.Sort?.ToLowerInvariant() == "pub_date")
-            queryParams["sort"] = "PUBLICATION_DATE";
+            queryParams["sort"] = "P_PDATE_D desc";
         else if (request.Sort?.ToLowerInvariant() == "cited")
-            queryParams["sort"] = "CITED";
+            queryParams["sort"] = "CITED desc";
         // 默认 RELEVANCE
 
         var url = BuildUrl(queryParams);

@@ -14,17 +14,20 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date)" };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc only." };
+var abstractOpt = new Option<bool>("--with-abstract", "-a") { Description = "Include article abstracts in search results" };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
 searchCmd.Options.Add(sortOpt);
+searchCmd.Options.Add(abstractOpt);
 searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(dbArg)!;
     var query = parseResult.GetValue(queryArg)!;
     var max = parseResult.GetValue(maxOpt);
     var sort = parseResult.GetValue(sortOpt);
+    var withAbstract = parseResult.GetValue(abstractOpt);
 
     var service = CreateService(db);
     if (service is null)
@@ -54,6 +57,8 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Console.WriteLine($"Date: {article.PublicationDate}");
         if (article.Doi is not null)
             Console.WriteLine($"DOI: {article.Doi}");
+        if (withAbstract && article.Abstract is not null)
+            Console.WriteLine($"\nAbstract:\n{article.Abstract}");
         Console.WriteLine();
     }
 });
