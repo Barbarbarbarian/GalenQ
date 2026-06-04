@@ -13,7 +13,55 @@ read_when:
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
 > **限流注意：** 不要同时对同一数据库发起超过 3 个并发检索，防止触发 API 限流。
 
-## 阶段零：选题与框架确认
+## 检索策略参考
+
+### 关键词技巧
+
+```bash
+# 引号精确匹配（推荐）
+bin/GalenQ search pubmed '"long covid" treatment' --max 10
+
+# PubMed 字段标签过滤
+[sb]  系统综述    bin/GalenQ search pubmed "asthma systematic review[sb]"
+[ti]  标题中搜索  bin/GalenQ search pubmed "vaccine[ti]"
+[au]  作者搜索    bin/GalenQ search pubmed "smith[au]"
+
+# 布尔运算 AND / OR / NOT（需大写）
+bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
+```
+
+### 排序与范围控制
+
+```bash
+# 默认按相关性排序（推荐给宽泛搜索）
+bin/GalenQ search pubmed "topic" --max 20
+
+# 按引用数排序（仅限精确查询，宽泛搜索会被跨领域高引论文淹没）
+bin/GalenQ search pubmed '"specific topic" treatment --meta-analysis' --max 10 --sort cited
+bin/GalenQ search europepmc '"specific topic"' --max 10 --sort cited
+
+# 按出版日期排序（找最新进展）
+bin/GalenQ search pubmed "topic" --max 10 --sort pub_date
+```
+
+### 数据库选择指南
+
+| 场景 | 首选 | 备选 |
+|------|------|------|
+| 临床医学 / 生物医学 | pubmed | europepmc |
+| 需要全文链接 | europepmc | — |
+| 跨学科 / 引用分析 | openalex | — |
+| 临床试验 | clinicaltrials | — |
+| 没有结果时 | 换另一个数据库重试 | 简化关键词再试 |
+
+### 结果量诊断
+
+- **> 10 万条** → 查询太宽，加引号或限定字段缩小
+- **1K–1 万条** → 适中，可用 `--sort cited` 找出高引论文
+- **< 100 条** → 可能过于狭窄，试试简化关键词
+- **0 条** → 换数据库或检查术语
+
+---
 
 **不要靠模型训练数据组织框架。** 先检索确认"有哪些话题有文献可写"，再和用户确认话题清单。
 
