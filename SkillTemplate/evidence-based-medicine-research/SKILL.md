@@ -90,6 +90,9 @@ bin/GalenQ search europepmc "<topic>" --max 10
 
 # 搜索临床试验
 bin/GalenQ search clinicaltrials "<topic>" --max 10
+
+# 搜索 OpenAlex（跨学科，含引用数）
+bin/GalenQ search openalex "<topic>" --max 10
 ```
 
 ## 阶段一：初稿写作
@@ -178,6 +181,7 @@ APA 参考文献格式：`Author, A. A., Author, B. B., & Author, C. C. (Year). 
 # 获取单篇摘要详情
 bin/GalenQ fetch pubmed <PMID>
 bin/GalenQ fetch europepmc <PMID>
+bin/GalenQ fetch openalex <DOI>
 
 # 查看临床试验详情
 bin/GalenQ fetch clinicaltrials <NCT_ID>
@@ -213,6 +217,9 @@ bin/GalenQ search pubmed "<topic>" --max 10 --sort pub_date
 
 # 查找正在进行的相关临床试验
 bin/GalenQ search clinicaltrials "<topic>" --max 20
+
+# 在 OpenAlex 中做跨学科补充检索
+bin/GalenQ search openalex "<topic>" --max 10 --sort cited
 ```
 
 ## 常见陷阱
