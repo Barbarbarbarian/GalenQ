@@ -6,6 +6,7 @@ read_when:
   - User wants evidence for/against a medical claim
   - Need to quickly check what research says about a topic
   - User wants to know if their knowledge on a health topic is current
+  - If user asks for a comprehensive evidence report, use evidence-based-medicine-research instead
 ---
 
 # Biomedical Q&A
@@ -72,15 +73,37 @@ bin/GalenQ search clinicaltrials "<condition>" --max 5
 
 **每条搜索结果要问：**
 
-1. **研究设计** — 系统综述 > RCT > 队列研究 > 病例对照 > 动物实验/体外
-2. **样本量** — 越大越可信
-3. **一致性** — 多项研究结论是否一致？还是互相矛盾？
-4. **时效性** — 5 年内？10 年以上可能过时
-5. **利益冲突** — 企业资助的研究标注 `[企业资助]`
+| 检查项 | 判断标准 | 怎么办 |
+|---|---|---|
+| **研究设计** | 系统综述 > RCT > 队列研究 > 病例对照 > 动物实验 | 证据等级低时在回答中注明局限性，不当作结论使用 |
+| **样本量** | 越大越可信 | 样本过小（如 < 30）的结论注明"需更大规模研究验证" |
+| **一致性** | 多项研究结论是否一致？ | 不一致时如实说明争议，给出正反两方证据强度 |
+| **时效性** | 5 年内？10 年以上可能过时 | 过时的研究不做主要结论，优先引用近 5 年文献 |
+| **利益冲突** | 企业资助的研究更可能得出有利结论 | 文内引用后标注 `[企业资助]`；同类结论优先引用独立研究
 
 ### Step 4: 回答
 
-输出结构：
+回答时遵循此结构：
+
+```
+## 问题: <用户原始问题>
+
+### 当前证据
+<2-4 句话概括当前研究结论>
+
+### 关键研究
+- <Author (Year)> — <期刊> — <1 句核心发现> — PMID: <XX>
+
+### 证据强度判断
+★★★ / ★★☆ / ★☆☆ / ⚠️ 有争议
+
+### 回答局限性
+<如果有什么未知或不确定的，明确说明>
+```
+
+**回答后主动询问：**
+- 如果只检索了一个数据库 → 询问是否需要换其他数据库补充（如 clinicaltrials 找试验、openalex 做跨学科验证）
+- 如果仅使用默认排序 → 询问是否需要按日期排序看最新研究，或按引用数排序看高影响力论文
 
 ```
 ## 问题: <用户原始问题>
