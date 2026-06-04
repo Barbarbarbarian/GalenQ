@@ -47,7 +47,9 @@ GalenQ.sln
 ├── GalenQ.CLI/        — AOT console app (System.CommandLine 3.0-preview)
 ├── GalenQ.MCP/        — AOT MCP Server (ModelContextProtocol SDK)
 ├── GalenQ.Tests/      — xUnit tests
-└── SkillTemplate/     — AI Agent skill templates for evidence-based research workflows
+└── SkillTemplate/     — AI Agent skill templates
+    ├── evidence-based-medicine-research/  — Full evidence report workflow
+    └── biomed-qa/                         — Quick biomedical Q&A
 ```
 
 ## Build
