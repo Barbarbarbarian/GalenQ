@@ -1,0 +1,106 @@
+---
+title: "Biomedical Q&A"
+summary: "快速回答用户关于健康、生命科学的疑问——搜索文献、提取证据、直接回答，不做完整报告"
+read_when:
+  - User asks a specific health or biomedical question
+  - User wants evidence for/against a medical claim
+  - Need to quickly check what research says about a topic
+  - User wants to know if their knowledge on a health topic is current
+---
+
+# Biomedical Q&A
+
+> **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ` 或 `bin/GalenQ.exe`。
+> 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
+
+## 工作流
+
+## 检索语法参考
+
+### 关键词技巧
+
+```bash
+# 引号精确匹配（推荐）
+bin/GalenQ search pubmed '"asthma" treatment' --max 10
+
+# PubMed 字段标签过滤
+[sb]  系统综述    bin/GalenQ search pubmed "asthma systematic review[sb]"
+[ti]  标题中搜索  bin/GalenQ search pubmed "vaccine[ti]"
+[au]  作者搜索    bin/GalenQ search pubmed "smith[au]"
+
+# 布尔运算 AND / OR / NOT（需大写）
+bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
+```
+
+### 结果量诊断
+
+| 结果数 | 含义 | 调整 |
+|---|---|---|
+| > 1 万 | 查询太宽 | 加引号或限定字段 |
+| 1K–1 万 | 适中 | 可用 `--sort cited` |
+| < 100 | 可能过窄 | 简化关键词 |
+| 0 | 无匹配 | 换数据库或检查术语 |
+
+### Step 1: 理解问题 → 拆解检索策略
+
+将用户问题分解为可检索的关键概念：
+
+- 核心概念 → 用引号精确搜索
+- 证据类型 → 需要系统综述还是最新研究？
+- 数据库选择 → 临床用 pubmed，跨学科用 openalex
+
+### Step 2: 检索
+
+```bash
+# 找系统综述或荟萃分析（首选）
+bin/GalenQ search pubmed "(<topic>) AND systematic review[sb]" --max 5
+
+# 找最新研究（按日期排序）
+bin/GalenQ search pubmed "(<topic>)" --max 5 --sort pub_date
+
+# 按引用数找高影响力论文（精确查询时使用）
+bin/GalenQ search openalex '"<specific topic>"' --max 5 --sort cited
+
+# 语义搜索（适合自然语言描述）
+bin/GalenQ search openalex "<paragraph description>" --max 5 --semantic
+
+# 临床试验
+bin/GalenQ search clinicaltrials "<condition>" --max 5
+```
+
+### Step 3: 评估证据
+
+**每条搜索结果要问：**
+
+1. **研究设计** — 系统综述 > RCT > 队列研究 > 病例对照 > 动物实验/体外
+2. **样本量** — 越大越可信
+3. **一致性** — 多项研究结论是否一致？还是互相矛盾？
+4. **时效性** — 5 年内？10 年以上可能过时
+5. **利益冲突** — 企业资助的研究标注 `[企业资助]`
+
+### Step 4: 回答
+
+输出结构：
+
+```
+## 问题: <用户原始问题>
+
+### 当前证据
+<2-4 句话概括当前研究结论>
+
+### 关键研究
+- <Author (Year)> — <期刊> — <1 句核心发现> — PMID: <XX>
+
+### 证据强度判断
+★★★ / ★★☆ / ★☆☆ / ⚠️ 有争议
+
+### 回答局限性
+<如果有什么未知或不确定的，明确说明>
+```
+
+## 原则
+
+- **先搜后写** — 不靠模型训练数据回答
+- **负面结论同样重要** — "没有证据"也是答案
+- **不确定就说不知道** — 证据不足时明确说明，不强行给出结论
+- **不做诊断** — 涉及具体疾病或治疗的问题需标注"请咨询医生"
