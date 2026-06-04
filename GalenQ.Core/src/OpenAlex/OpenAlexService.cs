@@ -28,8 +28,10 @@ public class OpenAlexService : ILiteratureService
         };
 
         var searchParam = request.Semantic ? "search.semantic" : "search";
+        var page = request.Offset > 0 ? (request.Offset / request.MaxResults) + 1 : 1;
         var url = $"{BaseUrl}/works?{searchParam}={Uri.EscapeDataString(request.Query)}" +
                   $"&per_page={request.MaxResults}" +
+                  $"&page={page}" +
                   $"&select={SelectFields}" +
                   (sort is not null ? $"&sort={sort}" : "");
 

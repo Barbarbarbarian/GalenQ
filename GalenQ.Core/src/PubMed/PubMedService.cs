@@ -28,6 +28,7 @@ public class PubMedService : ILiteratureService
             ["term"] = request.Query,
             ["retmode"] = "json",
             ["retmax"] = request.MaxResults.ToString(),
+            ["retstart"] = request.Offset.ToString(),
         };
 
         if (request.Sort is not null)

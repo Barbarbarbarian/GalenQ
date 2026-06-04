@@ -42,6 +42,9 @@ bin/GalenQ search europepmc '"specific topic"' --max 10 --sort cited
 
 # 按出版日期排序（找最新进展）
 bin/GalenQ search pubmed "topic" --max 10 --sort pub_date
+
+# 翻页（跳过前 N 条结果）
+bin/GalenQ search pubmed "topic" --max 10 --offset 10
 ```
 
 ### 数据库选择指南

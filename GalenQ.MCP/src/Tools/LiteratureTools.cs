@@ -29,7 +29,9 @@ internal class LiteratureTools
         [Description("排序方式: relevance（最匹配）或 pub_date（出版日期）")]
         string? sort = null,
         [Description("使用 AI 语义搜索（仅 openalex 支持），适合自然语言描述")]
-        bool semantic = false)
+        bool semantic = false,
+        [Description("结果偏移量，用于翻页")]
+        int offset = 0)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
         {
@@ -46,6 +48,7 @@ internal class LiteratureTools
             Database = database,
             Query = query,
             MaxResults = maxResults,
+            Offset = offset,
             Sort = sort,
             Semantic = semantic,
         });

@@ -40,7 +40,7 @@ bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
 | > 1 万 | 查询太宽 | 加引号或限定字段 |
 | 1K–1 万 | 适中 | 可用 `--sort cited` |
 | < 100 | 可能过窄 | 简化关键词 |
-| 0 | 无匹配 | 换数据库或检查术语 |
+| 0 | 无匹配 | 简化查询、换数据库或用 `--offset` 翻页 |
 
 ### Step 1: 理解问题 → 拆解检索策略
 
@@ -67,6 +67,9 @@ bin/GalenQ search openalex "<paragraph description>" --max 5 --semantic
 
 # 临床试验
 bin/GalenQ search clinicaltrials "<condition>" --max 5
+
+# 翻页（跳过前 N 条）
+bin/GalenQ search pubmed "<topic>" --max 10 --offset 10
 ```
 
 ### Step 3: 评估证据
@@ -112,3 +115,4 @@ bin/GalenQ search clinicaltrials "<condition>" --max 5
 - **不确定就说不知道** — 证据不足时明确说明，不强行给出结论
 - **不做诊断** — 涉及具体疾病或治疗的问题需标注"请咨询医生"
 - **术语解释** — 专业术语在当前会话首次出现时给出简短解释；如果同一会话中先前已解释过，不再重复
+- **统计表述要防误读** — 引用统计结果时注明绝对风险数值（不仅说"降低 50%"，也要说"从 2/10000 降到 1/10000"）；区分相关与因果；说明 p 值不等于效应大小

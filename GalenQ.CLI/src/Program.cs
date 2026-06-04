@@ -18,12 +18,14 @@ var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Des
 var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc and openalex." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
+var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
 searchCmd.Options.Add(sortOpt);
 searchCmd.Options.Add(briefOpt);
 searchCmd.Options.Add(semanticOpt);
+searchCmd.Options.Add(offsetOpt);
 searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(dbArg)!;
@@ -32,6 +34,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var sort = parseResult.GetValue(sortOpt);
     var brief = parseResult.GetValue(briefOpt);
     var semantic = parseResult.GetValue(semanticOpt);
+    var offset = parseResult.GetValue(offsetOpt);
 
     var service = CreateService(db);
     if (service is null)
@@ -50,9 +53,16 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         Database = db,
         Query = query,
         MaxResults = max,
+        Offset = offset,
         Sort = sort,
         Semantic = semantic,
     });
+
+    if (result.TotalCount == 0)
+    {
+        Console.Error.WriteLine("No results found. Try simplifying your query, using fewer filters, or switching to a different database.");
+        return;
+    }
 
     Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})\n");
     foreach (var article in result.Articles)
