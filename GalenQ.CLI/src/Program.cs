@@ -40,6 +40,11 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return;
     }
 
+    if (semantic && db != "openalex")
+    {
+        Console.Error.WriteLine($"Warning: --semantic is only supported by openalex, ignoring for '{db}'.");
+    }
+
     var result = await service.SearchAsync(new SearchRequest
     {
         Database = db,
