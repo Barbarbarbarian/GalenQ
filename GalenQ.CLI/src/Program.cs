@@ -17,11 +17,13 @@ var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
 var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc and openalex." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
+var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
 searchCmd.Options.Add(sortOpt);
 searchCmd.Options.Add(briefOpt);
+searchCmd.Options.Add(semanticOpt);
 searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(dbArg)!;
@@ -29,6 +31,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var max = parseResult.GetValue(maxOpt);
     var sort = parseResult.GetValue(sortOpt);
     var brief = parseResult.GetValue(briefOpt);
+    var semantic = parseResult.GetValue(semanticOpt);
 
     var service = CreateService(db);
     if (service is null)
@@ -43,6 +46,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         Query = query,
         MaxResults = max,
         Sort = sort,
+        Semantic = semantic,
     });
 
     Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})\n");

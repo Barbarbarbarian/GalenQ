@@ -7,6 +7,7 @@ namespace GalenQ.Core.OpenAlex;
 public class OpenAlexService : ILiteratureService
 {
     private const string BaseUrl = "https://api.openalex.org";
+    private const string SelectFields = "id,doi,title,authorships,publication_date,primary_location,open_access,cited_by_count,abstract_inverted_index";
 
     private readonly HttpClient _http;
 
@@ -26,8 +27,10 @@ public class OpenAlexService : ILiteratureService
             _ => null,
         };
 
-        var url = $"{BaseUrl}/works?search={Uri.EscapeDataString(request.Query)}" +
+        var searchParam = request.Semantic ? "search.semantic" : "search";
+        var url = $"{BaseUrl}/works?{searchParam}={Uri.EscapeDataString(request.Query)}" +
                   $"&per_page={request.MaxResults}" +
+                  $"&select={SelectFields}" +
                   (sort is not null ? $"&sort={sort}" : "");
 
         var json = await _http.GetStringAsync(url);
