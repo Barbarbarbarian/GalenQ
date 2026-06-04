@@ -27,11 +27,18 @@ internal class LiteratureTools
         [Description("返回结果最大数量（默认 20）")]
         int maxResults = 20,
         [Description("排序方式: relevance（最匹配）或 pub_date（出版日期）")]
-        string? sort = null)
+        string? sort = null,
+        [Description("使用 AI 语义搜索（仅 openalex 支持），适合自然语言描述")]
+        bool semantic = false)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
         {
             return $"不支持的数据库: {database}。支持的数据库: {string.Join(", ", _services.Keys)}";
+        }
+
+        if (semantic && !database.Equals("openalex", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"Warning: semantic search is only supported by openalex, ignoring for '{database}'.");
         }
 
         var result = await service.SearchAsync(new SearchRequest
@@ -40,6 +47,7 @@ internal class LiteratureTools
             Query = query,
             MaxResults = maxResults,
             Sort = sort,
+            Semantic = semantic,
         });
 
         if (result.Articles.Count == 0)

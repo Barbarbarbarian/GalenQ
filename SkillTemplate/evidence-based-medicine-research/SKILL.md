@@ -51,6 +51,7 @@ bin/GalenQ search pubmed "topic" --max 10 --sort pub_date
 | 临床医学 / 生物医学 | pubmed | europepmc |
 | 需要全文链接 | europepmc | — |
 | 跨学科 / 引用分析 | openalex | — |
+| 语义搜索（自然语言描述） | openalex --semantic | — |
 | 临床试验 | clinicaltrials | — |
 | 没有结果时 | 换另一个数据库重试 | 简化关键词再试 |
 
@@ -93,6 +94,9 @@ bin/GalenQ search clinicaltrials "<topic>" --max 10
 
 # 搜索 OpenAlex（跨学科，含引用数）
 bin/GalenQ search openalex "<topic>" --max 10
+
+# 语义搜索（OpenAlex 专有，用自然语言描述而非关键词）
+bin/GalenQ search openalex "<paragraph-length description>" --semantic --max 10
 ```
 
 ## 阶段一：初稿写作
