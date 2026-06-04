@@ -15,7 +15,7 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc only." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc and openalex." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);

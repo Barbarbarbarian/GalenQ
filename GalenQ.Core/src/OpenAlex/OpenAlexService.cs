@@ -21,8 +21,8 @@ public class OpenAlexService : ILiteratureService
     {
         var sort = request.Sort?.ToLowerInvariant() switch
         {
-            "pub_date" => "publication_date",
-            "cited" => "cited_by_count",
+            "pub_date" => "publication_date:desc",
+            "cited" => "cited_by_count:desc",
             _ => null,
         };
 
