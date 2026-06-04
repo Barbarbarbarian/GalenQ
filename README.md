@@ -1,49 +1,73 @@
 # GalenQ
 
-生物医学学术文献检索工具。提供 CLI 命令行和 MCP Server 双接口，支持检索 PubMed 和 Europe PMC 数据库，获取文献摘要。
+Biomedical and scholarly literature search tool with CLI and MCP interfaces.
+Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
 
-## 功能
+## Features
 
-- **搜索文献** — 通过关键词搜索 PubMed / Europe PMC，返回标题、作者、期刊、摘要
-- **获取摘要** — 通过 PMID 获取单篇文献的完整摘要
-- **CLI 接口** — System.CommandLine 命令行解析，支持管道和脚本化
-- **MCP Server** — 通过 stdio 暴露 `search_literature` 和 `fetch_article` 工具，可供 AI 客户端调用
-- **AOT 编译** — 原生二进制发布，无需 .NET Runtime
+- **Search** — Search across 4 databases with keyword or AI semantic search
+- **Abstracts** — Fetch full article abstracts and trial protocols
+- **Sort** — By relevance, publication date, or citation count
+- **CLI** — System.CommandLine interface with tab completion
+- **MCP Server** — Exposes `search_literature` and `fetch_article` tools via stdio
+- **AOT** — Native binaries, no .NET runtime required
 
-## 用法
+## Usage
 
 ```bash
-# 搜索文献
+# Search literature
 galenq search pubmed "asthma treatment" --max 10
 galenq search europepmc "long covid" --max 20 --sort cited
+galenq search openalex "machine learning" --max 5
 
-# 获取摘要
+# AI semantic search (openalex only, paragraph-length queries)
+galenq search openalex "how does the brain predict words during conversation" --semantic
+
+# Search clinical trials
+galenq search clinicaltrials "COVID-19 vaccine" --max 5
+
+# Fetch details
 galenq fetch pubmed 39737528
 galenq fetch europepmc 42103518
+galenq fetch clinicaltrials NCT04108377
+galenq fetch openalex 10.1038/s41586-018-0094-2
 
-# 列出支持的数据库
+# List supported databases
 galenq databases
+
+# Search without abstracts (metadata only)
+galenq search pubmed "topic" --max 5 --no-abstract
 ```
 
-## 项目结构
+## Project Structure
 
 ```
 GalenQ.sln
-├── GalenQ.Core/       — 核心逻辑层：ILiteratureService 接口 + PubMed/Europe PMC 实现
-├── GalenQ.CLI/        — AOT 控制台应用（System.CommandLine 3.0-preview）
-├── GalenQ.MCP/        — AOT MCP Server（ModelContextProtocol SDK）
-└── GalenQ.Tests/      — xUnit 测试
+├── GalenQ.Core/       — Shared logic: ILiteratureService, PubMed, Europe PMC, ClinicalTrials, OpenAlex
+├── GalenQ.CLI/        — AOT console app (System.CommandLine 3.0-preview)
+├── GalenQ.MCP/        — AOT MCP Server (ModelContextProtocol SDK)
+├── GalenQ.Tests/      — xUnit tests
+└── SkillTemplate/     — AI Agent skill templates for evidence-based research workflows
 ```
 
-## 构建
+## Build
 
 ```bash
 dotnet build
 dotnet test
-./Publish.ps1 -Version 1.0.0   # AOT 发布
+./Publish.ps1 -Version 1.0.0   # AOT publish
 ```
 
-## 许可证
+## Supported Databases
+
+| Database | Coverage | API Key | Sort |
+|---|---|---|---|
+| `pubmed` | 36M+ biomedical citations | Optional (3→10 req/s) | relevance, pub_date |
+| `europepmc` | 40M+ records + preprints | No | relevance, pub_date, cited |
+| `clinicaltrials` | 500K+ clinical trials | No | relevance |
+| `openalex` | 250M+ scholarly works | No (usage-based billing) | relevance, pub_date, cited |
+
+## License
 
 MIT
 
