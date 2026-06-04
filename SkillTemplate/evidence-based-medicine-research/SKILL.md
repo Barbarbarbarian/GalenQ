@@ -11,6 +11,7 @@ read_when:
 
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ`（或 `bin/GalenQ.exe`）是文献检索 CLI。
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
+> **限流注意：** 不要同时对同一数据库发起超过 3 个并发检索，防止触发 API 限流。
 
 ## 阶段零：选题与框架确认
 

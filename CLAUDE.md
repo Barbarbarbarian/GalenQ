@@ -41,6 +41,7 @@ GalenQ.sln
 |--------|------|---------|-------------|
 | PubMed | `PubMedService` | NCBI E-utilities (esearch + efetch XML) | 可选（3 req/s → 10 req/s） |
 | Europe PMC | `EuropePmcService` | EMBL-EBI REST API (JSON) | 否 |
+| OpenAlex | `OpenAlexService` | OpenAlex REST API (JSON) | 否 |
 
 搜索走两步：先 ESearch 取 PMID 列表，再 EFetch 取摘要。Europe PMC 一步返回完整结果。
 
