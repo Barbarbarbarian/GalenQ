@@ -2,13 +2,18 @@
 
 Basic: `bin/GalenQ search openalex "<query>"`
 
-OpenAlex uses simple keyword search across titles, abstracts, and full text. No complex field qualifiers in the basic search.
+OpenAlex indexes 250M+ scholarly works. Search covers titles, abstracts, and full text.
+
+## Boolean & Fields
+
+The basic `search` parameter does NOT support `AND`/`OR`/`NOT` or field qualifiers.
+Use precise keywords and quotes (`"machine learning"`) for better results.
 
 ## Sort Options
 
 | Sort value | Behavior |
 |---|---|
-| (default) | Relevance |
+| (default) | Relevance score |
 | `pub_date` | Publication date (descending) |
 | `cited` | Citation count (descending) |
 
@@ -16,31 +21,37 @@ OpenAlex uses simple keyword search across titles, abstracts, and full text. No 
 
 `bin/GalenQ search openalex "<paragraph>" --semantic`
 
-Uses AI embeddings (GTE Large EN) for meaning-based matching instead of keyword matching.
-- Best for: longer, natural language descriptions of what you want to find
-- Max input: 2,000 characters
-- Max results: 50
-- Rate limit: 1 request/second
-- Cannot combine with certain filters (country_code, cited_by_count)
+Uses AI embeddings (GTE Large EN model, 1,024-dim vectors) for meaning-based matching.
+- Best for: longer, natural language descriptions; interdisciplinary topics
+- Max input: 2,000 characters (truncated beyond)
+- Max results: 50 per query
+- Rate limit: 1 req/s
+- Does NOT support `cited_by_count` or `country_code` filters
 
-## Tips
+## Strategy Tips
 
-- **Narrow + `--sort cited`** — when search returns < 1K results, using citation sort finds the most influential papers
-- **Default sort (relevance)** — better for broad/discovery searches
-- **Semantic search** — excellent for interdisciplinary topics where you lack precise terminology
+| Scenario | Approach |
+|---|---|
+| Discovery / broad topic | Default relevance sort |
+| Find influential papers | Narrow query + `--sort cited` (only when results < 1K) |
+| Known vague concept | Semantic search with paragraph description |
+| Latest research | `--sort pub_date` |
 
 ## Examples
 
 ```bash
-# Keyword search
+# Keyword search (relevance sort)
 bin/GalenQ search openalex "machine learning drug discovery" --max 10
 
-# By citation count (only when query is narrow)
+# By citation count (query must be narrow)
 bin/GalenQ search openalex '"protein language model"' --max 10 --sort cited
 
-# Semantic search
-bin/GalenQ search openalex "how does the brain predict words during conversation" --semantic --max 5
+# Semantic search (natural language)
+bin/GalenQ search openalex "how does the brain predict upcoming words during conversation" --semantic --max 5
 
 # Recent publications
 bin/GalenQ search openalex "CRISPR" --max 10 --sort pub_date
+
+# Pagination
+bin/GalenQ search openalex "machine learning" --max 10 --offset 10
 ```

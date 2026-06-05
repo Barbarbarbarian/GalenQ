@@ -2,17 +2,24 @@
 
 Basic: `bin/GalenQ search clinicaltrials "<query>"`
 
-Syntax is keyword matching. Combine terms with spaces. No complex field qualifiers or Boolean operators are available.
+ClinicalTrials.gov v2 API uses simple keyword matching. No complex field qualifiers or Boolean operators in basic search.
 
 ## Tips
 
 - Use simple, specific terms for better results
-- Add condition + intervention together: `asthma montelukast`
-- The API returns all matching studies (limited by `--max`)
+- Combine condition + intervention: `asthma montelukast`
+- The API returns all matching studies (controlled by `--max`)
+- For comprehensive searches, try multiple keyword variations
 
-## Status Values (returned in output)
+## Study Status Values
 
-`RECRUITING`, `ACTIVE_NOT_RECRUITING`, `COMPLETED`, `TERMINATED`, `WITHDRAWN`, `NOT_YET_RECRUITING`, `UNKNOWN`
+`RECRUITING` — actively recruiting participants
+`ACTIVE_NOT_RECRUITING` — ongoing but not recruiting
+`COMPLETED` — study completed
+`TERMINATED` — stopped early
+`WITHDRAWN` — withdrawn before enrollment
+`NOT_YET_RECRUITING` — approved, not started
+`UNKNOWN` — status unknown
 
 ## Examples
 
@@ -20,9 +27,12 @@ Syntax is keyword matching. Combine terms with spaces. No complex field qualifie
 # Search by condition
 bin/GalenQ search clinicaltrials "asthma children" --max 5
 
-# Search by condition + intervention
+# Condition + intervention
 bin/GalenQ search clinicaltrials "pembrolizumab lung cancer" --max 5
 
-# Search by condition + phase
+# Condition + phase
 bin/GalenQ search clinicaltrials "COVID-19 vaccine phase 3" --max 5
+
+# Condition + location
+bin/GalenQ search clinicaltrials "diabetes China" --max 5
 ```
