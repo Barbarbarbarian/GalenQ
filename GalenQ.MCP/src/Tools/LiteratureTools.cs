@@ -97,24 +97,35 @@ internal class LiteratureTools
         [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials, openalex）")]
         string database,
         [Description("文献 ID（PubMed 的 PMID）")]
-        string id)
+        string id,
+        [Description("批量拉取的 PMID 列表（逗号分隔）")]
+        string? pmids = null)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
         {
             return $"不支持的数据库: {database}。支持的数据库: {string.Join(", ", _services.Keys)}";
         }
 
-        var article = await service.FetchArticleAsync(id);
-        if (article is null)
-        {
-            return $"未找到文献 ID: {id}";
-        }
+        var allIds = new List<string>();
+        if (!string.IsNullOrEmpty(id)) allIds.Add(id);
+        if (!string.IsNullOrEmpty(pmids))
+            allIds.AddRange(pmids.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
-        var lines = new List<string>
+        var results = new List<string>();
+        foreach (var pid in allIds)
         {
-            $"PMID: {article.Pmid}",
-            $"标题: {article.Title}",
-        };
+            var article = await service.FetchArticleAsync(pid);
+            if (article is null)
+            {
+                results.Add($"--- 未找到: {pid} ---");
+                continue;
+            }
+
+            var lines = new List<string>
+            {
+                $"--- PMID: {article.Pmid} ---",
+                $"标题: {article.Title}",
+            };
 
         if (article.Authors.Length > 0)
             lines.Add($"作者: {string.Join(", ", article.Authors)}");
@@ -129,6 +140,9 @@ internal class LiteratureTools
         if (article.Abstract is not null)
             lines.Add($"\n摘要:\n{article.Abstract}");
 
-        return string.Join("\n", lines);
+            results.Add(string.Join("\n", lines));
+        }
+
+        return string.Join("\n\n", results);
     }
 }

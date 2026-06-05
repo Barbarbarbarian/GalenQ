@@ -15,7 +15,7 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc and openalex." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc and openalex. Use pub_date for reproducible results." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
@@ -90,12 +90,15 @@ rootCmd.Subcommands.Add(searchCmd);
 var fetchCmd = new Command("fetch", "Fetch article details");
 var fetchDbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var fetchIdArg = new Argument<string>("id") { Description = "Article ID (e.g. PMID)" };
+var fetchPmidsOpt = new Option<string>("--pmids") { Description = "Comma-separated PMIDs for batch fetch" };
 fetchCmd.Arguments.Add(fetchDbArg);
 fetchCmd.Arguments.Add(fetchIdArg);
+fetchCmd.Options.Add(fetchPmidsOpt);
 fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(fetchDbArg)!;
     var id = parseResult.GetValue(fetchIdArg)!;
+    var pmids = parseResult.GetValue(fetchPmidsOpt);
 
     var service = CreateService(db);
     if (service is null)
@@ -104,25 +107,41 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return;
     }
 
-    var article = await service.FetchArticleAsync(id);
-    if (article is null)
+    // Collect all IDs: from argument + from --pmids option
+    var allIds = new List<string>();
+    if (!string.IsNullOrEmpty(id)) allIds.Add(id);
+    if (!string.IsNullOrEmpty(pmids))
+        allIds.AddRange(pmids.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+
+    if (allIds.Count == 0)
     {
-        Console.Error.WriteLine($"Article not found: {id}");
+        Console.Error.WriteLine("No ID provided. Use <id> argument or --pmids option.");
         return;
     }
 
-    Console.WriteLine($"--- PMID: {article.Pmid} ---");
-    Console.WriteLine($"Title: {article.Title}");
-    if (article.Authors.Length > 0)
-        Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
-    if (article.Journal is not null)
-        Console.WriteLine($"Journal: {article.Journal}");
-    if (article.PublicationDate is not null)
-        Console.WriteLine($"Date: {article.PublicationDate}");
-    if (article.Doi is not null)
-        Console.WriteLine($"DOI: {article.Doi}");
-    if (article.Abstract is not null)
-        Console.WriteLine($"\nAbstract:\n{article.Abstract}");
+    foreach (var pid in allIds)
+    {
+        var article = await service.FetchArticleAsync(pid);
+        if (article is null)
+        {
+            Console.Error.WriteLine($"Article not found: {pid}");
+            continue;
+        }
+
+        Console.WriteLine($"--- PMID: {article.Pmid} ---");
+        Console.WriteLine($"Title: {article.Title}");
+        if (article.Authors.Length > 0)
+            Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
+        if (article.Journal is not null)
+            Console.WriteLine($"Journal: {article.Journal}");
+        if (article.PublicationDate is not null)
+            Console.WriteLine($"Date: {article.PublicationDate}");
+        if (article.Doi is not null)
+            Console.WriteLine($"DOI: {article.Doi}");
+        if (article.Abstract is not null)
+            Console.WriteLine($"\nAbstract:\n{article.Abstract}");
+        Console.WriteLine();
+    }
 });
 rootCmd.Subcommands.Add(fetchCmd);
 
