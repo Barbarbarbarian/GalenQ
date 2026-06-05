@@ -6,6 +6,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，用于检索公开医学、生物、药学文献数据库（PubMed、Europe PMC）。支持搜索文献、获取摘要等。
 
+## 环境要求
+
+Windows 上 clone 后需确保符号链接可用：
+
+```bash
+git config --global core.symlinks true
+```
+
+否则 `SkillTemplate/*/ref/` 符号链接会失效。
+
 ## 构建与测试
 
 ```bash

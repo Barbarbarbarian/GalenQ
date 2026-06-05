@@ -130,6 +130,13 @@ if ($successCount -gt 0) {
                 if (Test-Path $skillMd) {
                     Copy-Item $skillMd (Join-Path $skillDir "SKILL.md") -Force
                 }
+
+                $skillRefDir = Join-Path $_.FullName "ref"
+                if (Test-Path $skillRefDir) {
+                    $destRefDir = Join-Path $skillDir "ref"
+                    New-Item -ItemType Directory -Path $destRefDir -Force | Out-Null
+                    Copy-Item "$skillRefDir/*" $destRefDir -Recurse -Force
+                }
             }
         }
 
@@ -157,6 +164,11 @@ if ($successCount -gt 0) {
             Write-Host "  └── $($_.Name)/" -ForegroundColor DarkGray
             Write-Host "      ├── bin/" -ForegroundColor DarkGray
             Write-Host "      │   └── GalenQ.exe" -ForegroundColor DarkGray
+            Write-Host "      ├── ref/" -ForegroundColor DarkGray
+            Write-Host "      │   ├── pubmed.md" -ForegroundColor DarkGray
+            Write-Host "      │   ├── europepmc.md" -ForegroundColor DarkGray
+            Write-Host "      │   ├── clinicaltrials.md" -ForegroundColor DarkGray
+            Write-Host "      │   └── openalex.md" -ForegroundColor DarkGray
             Write-Host "      └── SKILL.md" -ForegroundColor DarkGray
         }
     }

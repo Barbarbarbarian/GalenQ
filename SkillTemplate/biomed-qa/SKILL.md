@@ -13,6 +13,7 @@ read_when:
 
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ` 或 `bin/GalenQ.exe`。
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
+> **查询语法：** 各数据库的详细查询语法见本目录下的 `ref/`（按数据库拆分）。
 
 ## 工作流
 
