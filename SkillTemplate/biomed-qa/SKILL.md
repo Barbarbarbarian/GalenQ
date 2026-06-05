@@ -14,6 +14,13 @@ read_when:
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ` 或 `bin/GalenQ.exe`。
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
 > **查询语法：** 各数据库的详细查询语法见本目录下的 `ref/`（按数据库拆分）。
+>
+> **数据来源：** 各子命令直接调用对应数据库的官方 API——
+> - `pubmed` → NCBI E‑utilities（PubMed）
+> - `europepmc` → EMBL‑EBI Europe PMC RESTful API
+> - `clinicaltrials` → ClinicalTrials.gov v2 API
+> - `openalex` → OpenAlex API（OurResearch）
+> 返回结果即官方原始数据，不经中间处理或重排序。
 
 ## 工作流
 
