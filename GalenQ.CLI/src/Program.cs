@@ -89,7 +89,7 @@ rootCmd.Subcommands.Add(searchCmd);
 // fetch command
 var fetchCmd = new Command("fetch", "Fetch article details");
 var fetchDbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
-var fetchIdArg = new Argument<string>("id") { Description = "Article ID (e.g. PMID)" };
+var fetchIdArg = new Argument<string>("id") { DefaultValueFactory = _ => "", Description = "Article ID (e.g. PMID). Optional if --pmids is used." };
 var fetchPmidsOpt = new Option<string>("--pmids") { Description = "Comma-separated PMIDs for batch fetch" };
 fetchCmd.Arguments.Add(fetchDbArg);
 fetchCmd.Arguments.Add(fetchIdArg);
