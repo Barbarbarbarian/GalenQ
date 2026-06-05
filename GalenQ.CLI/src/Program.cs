@@ -109,7 +109,8 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     // Collect all IDs: from argument + from --pmids option
     var allIds = new List<string>();
-    if (!string.IsNullOrEmpty(id)) allIds.Add(id);
+    if (!string.IsNullOrEmpty(id))
+        allIds.AddRange(id.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     if (!string.IsNullOrEmpty(pmids))
         allIds.AddRange(pmids.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
