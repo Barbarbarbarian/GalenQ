@@ -42,13 +42,24 @@ bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
 | < 100 | 可能过窄 | 简化关键词 |
 | 0 | 无匹配 | 简化查询、换数据库或用 `--offset` 翻页 |
 
+### 数据库选择指南
+
+| 场景 | 首选 | 备选 |
+|---|---|---|
+| 临床医学 / 生物医学 | pubmed | europepmc |
+| 需要全文链接 | europepmc | — |
+| 跨学科 / 引用分析 | openalex | — |
+| 语义搜索（自然语言描述） | openalex --semantic | — |
+| 临床试验 | clinicaltrials | — |
+| 没有结果时 | 换另一个数据库重试 | 简化关键词再试 |
+
 ### Step 1: 理解问题 → 拆解检索策略
 
 将用户问题分解为可检索的关键概念：
 
 - 核心概念 → 用引号精确搜索
 - 证据类型 → 需要系统综述还是最新研究？
-- 数据库选择 → 临床用 pubmed，跨学科用 openalex
+- 数据库选择 → 参考上方表格
 
 ### Step 2: 检索
 
