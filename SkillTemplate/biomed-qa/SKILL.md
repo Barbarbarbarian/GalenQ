@@ -89,6 +89,12 @@ bin/GalenQ search clinicaltrials "<condition>" --max 5
 
 # 翻页（跳过前 N 条）
 bin/GalenQ search pubmed "<topic>" --max 10 --offset 10
+
+# 按 PMID 拉取详情
+bin/GalenQ fetch pubmed 12345678
+
+# 批量拉取（逗号分隔 + 首个 PMID 作为占位）
+bin/GalenQ fetch pubmed --pmids 12345678,87654321 12345678
 ```
 
 ### Step 3: 评估证据

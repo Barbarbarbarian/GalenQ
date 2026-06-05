@@ -4,15 +4,24 @@
     发布 GalenQ（MCP Server + CLI + Skill）当前平台 AOT 产物。
 
 .PARAMETER Version
-    版本号，格式 x.y.z（如 1.0.0）。必选。
+    版本号，格式 x.y.z（如 1.0.0）。可选，默认从 Directory.Build.props 读取。
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Version
+    [string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+
+# 版本号来源：参数 > Directory.Build.props
+if (-not $Version) {
+    $buildProps = Join-Path $root "Directory.Build.props"
+    if (Test-Path $buildProps) {
+        $xml = [xml](Get-Content $buildProps)
+        $Version = $xml.Project.PropertyGroup.Version
+    }
+}
 
 # 验证版本号格式（支持 v 前缀）
 if ($Version -match '^v?\d+\.\d+\.\d+$') {
