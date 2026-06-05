@@ -19,9 +19,17 @@ public class ClinicalTrialsService : ILiteratureService
 
     public async Task<SearchResult> SearchAsync(SearchRequest request)
     {
+        var sort = request.Sort?.ToLowerInvariant() switch
+        {
+            "pub_date" => "LastUpdatePostDate:desc",
+            "relevance" => "@relevance",
+            _ => null,
+        };
+
         var url = $"{BaseUrl}/studies?query.term={Uri.EscapeDataString(request.Query)}" +
                   $"&pageSize={request.MaxResults}" +
-                  "&sort=LastUpdatePostDate";
+                  "&countTotal=true" +
+                  (sort is not null ? $"&sort={sort}" : "");
 
         var json = await _http.GetStringAsync(url);
         return ParseSearchResponse(json, request);
@@ -52,9 +60,11 @@ public class ClinicalTrialsService : ILiteratureService
             ? studiesEl.EnumerateArray().Select(ParseStudyFromArray).ToList()
             : new List<Article>();
 
+        var totalCount = root.TryGetProperty("totalCount", out var tc) ? tc.GetInt32() : studies.Count;
+
         return new SearchResult
         {
-            TotalCount = studies.Count,
+            TotalCount = totalCount,
             Articles = studies,
             Query = request.Query,
             Database = "clinicaltrials",
