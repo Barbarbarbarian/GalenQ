@@ -4,9 +4,7 @@ description: "快速回答用户关于健康、生命科学的疑问——搜索
 metadata:
   openclaw:
     emoji: "🔍"
-    os: ["__OS__"]
-    requires:
-      bins: ["__BIN__"]
+    os: [__OS__]
 read_when:
   - User asks a specific health or biomedical question
   - User wants evidence for/against a medical claim

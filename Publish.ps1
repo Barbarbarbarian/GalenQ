@@ -137,11 +137,10 @@ if ($successCount -gt 0) {
 
                 $skillMd = Join-Path $_.FullName "SKILL.md"
                 if (Test-Path $skillMd) {
-                    $osName = if ($rid.StartsWith('win')) { "windows" }
-                              elseif ($rid.StartsWith('osx')) { "macos" }
-                              else { "linux" }
-                    $binName = if ($rid.StartsWith('win')) { "GalenQ.exe" } else { "GalenQ" }
-                    $content = (Get-Content $skillMd -Raw) -replace '__OS__', $osName -replace '__BIN__', $binName
+                    $osName = if ($rid.StartsWith('win')) { '"win32", "windows"' }
+                              elseif ($rid.StartsWith('osx')) { '"darwin", "macos"' }
+                              else { '"linux"' }
+                    $content = (Get-Content $skillMd -Raw) -replace '__OS__', $osName
                     Set-Content -Path (Join-Path $skillDir "SKILL.md") -Value $content -NoNewline
                 }
 

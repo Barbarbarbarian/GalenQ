@@ -4,9 +4,7 @@ description: "从零到完成的循证研究报告全流程——选题→初稿
 metadata:
   openclaw:
     emoji: "📋"
-    os: ["__OS__"]
-    requires:
-      bins: ["__BIN__"]
+    os: [__OS__]
 read_when:
   - Starting a new evidence-based research report
   - User asks for a structured review of any health/medical topic
