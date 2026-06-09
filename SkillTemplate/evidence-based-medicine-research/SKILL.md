@@ -6,7 +6,7 @@ metadata:
     emoji: "📋"
     os: ["__OS__"]
     requires:
-      bins: ["GalenQ"]
+      bins: ["__BIN__"]
 read_when:
   - Starting a new evidence-based research report
   - User asks for a structured review of any health/medical topic

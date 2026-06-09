@@ -6,7 +6,7 @@ metadata:
     emoji: "🔍"
     os: ["__OS__"]
     requires:
-      bins: ["GalenQ"]
+      bins: ["__BIN__"]
 read_when:
   - User asks a specific health or biomedical question
   - User wants evidence for/against a medical claim
