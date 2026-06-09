@@ -1,6 +1,6 @@
 ---
-title: "循证研究报告工作流"
-summary: "从零到完成的循证研究报告全流程——选题→初稿→检索验证→补全"
+name: "evidence-based-medicine-research"
+description: "从零到完成的循证研究报告全流程——选题→初稿→检索验证→补全"
 read_when:
   - Starting a new evidence-based research report
   - User asks for a structured review of any health/medical topic
