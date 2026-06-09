@@ -1,6 +1,12 @@
 ---
 name: "biomed-qa"
 description: "快速回答用户关于健康、生命科学的疑问——搜索文献、提取证据、直接回答，不做完整报告"
+metadata:
+  openclaw:
+    emoji: "🔍"
+    os: ["__OS__"]
+    requires:
+      bins: ["GalenQ"]
 read_when:
   - User asks a specific health or biomedical question
   - User wants evidence for/against a medical claim

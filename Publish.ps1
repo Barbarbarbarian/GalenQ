@@ -137,7 +137,11 @@ if ($successCount -gt 0) {
 
                 $skillMd = Join-Path $_.FullName "SKILL.md"
                 if (Test-Path $skillMd) {
-                    Copy-Item $skillMd (Join-Path $skillDir "SKILL.md") -Force
+                    $osName = if ($rid.StartsWith('win')) { "windows" }
+                              elseif ($rid.StartsWith('osx')) { "macos" }
+                              else { "linux" }
+                    $content = (Get-Content $skillMd -Raw) -replace '__OS__', $osName
+                    Set-Content -Path (Join-Path $skillDir "SKILL.md") -Value $content -NoNewline
                 }
 
                 $skillRefDir = Join-Path $_.FullName "ref"
