@@ -24,6 +24,7 @@ read_when:
 > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > - `openalex` → OpenAlex API（OurResearch）
+> - `clinvar` → NCBI E‑utilities（ClinVar）
 > 返回结果即官方原始数据，不经中间处理或重排序。
 
 ## 工作流
@@ -63,6 +64,7 @@ bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
 | 跨学科 / 引用分析 | openalex | — |
 | 语义搜索（自然语言描述） | openalex --semantic | — |
 | 临床试验 | clinicaltrials | — |
+| 基因变异 / 临床意义 | clinvar | — |
 | 没有结果时 | 换另一个数据库重试 | 简化关键词再试 |
 
 ### Step 1: 理解问题 → 拆解检索策略
@@ -90,6 +92,10 @@ bin/GalenQ search openalex "<paragraph description>" --max 5 --semantic
 
 # 临床试验
 bin/GalenQ search clinicaltrials "<condition>" --max 5
+
+# 临床变异
+bin/GalenQ search clinvar "TP53 R175H" --max 5
+bin/GalenQ search clinvar "BRCA1 AND pathogenic[clinical significance]" --max 10
 
 # 翻页（跳过前 N 条）
 bin/GalenQ search pubmed "<topic>" --max 10 --offset 10

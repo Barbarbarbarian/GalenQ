@@ -4,6 +4,7 @@ using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.ClinicalTrials;
+using GalenQ.Core.ClinVar;
 using GalenQ.Core.OpenAlex;
 
 Console.OutputEncoding = Encoding.UTF8;
@@ -155,6 +156,7 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("  europepmc        Europe PMC — biomedical literature database (EMBL-EBI)");
     Console.WriteLine("  clinicaltrials   ClinicalTrials.gov — clinical trial registry (NLM)");
     Console.WriteLine("  openalex        OpenAlex — global scholarly works index (OurResearch)");
+    Console.WriteLine("  clinvar         ClinVar — clinical variant interpretations (NCBI)");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -166,6 +168,7 @@ static ILiteratureService? CreateService(string db)
         "europepmc" => new EuropePmcService(new HttpClient()),
         "clinicaltrials" => new ClinicalTrialsService(new HttpClient()),
         "openalex" => new OpenAlexService(new HttpClient()),
+        "clinvar" => new ClinVarService(new HttpClient()),
         _ => null,
     };
 }

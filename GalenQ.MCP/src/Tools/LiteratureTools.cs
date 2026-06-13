@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using GalenQ.Core.ClinicalTrials;
+using GalenQ.Core.ClinVar;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.OpenAlex;
 using GalenQ.Core.Literature;
@@ -15,12 +16,13 @@ internal class LiteratureTools
         ["europepmc"] = new EuropePmcService(_http),
         ["clinicaltrials"] = new ClinicalTrialsService(_http),
         ["openalex"] = new OpenAlexService(_http),
+        ["clinvar"] = new ClinVarService(_http),
     };
 
     [McpServerTool]
-    [Description("搜索学术文献，返回文章标题、摘要、作者等详细信息。支持数据库: pubmed, europepmc, clinicaltrials, openalex")]
+    [Description("搜索学术文献，返回文章标题、摘要、作者等详细信息。支持数据库: pubmed, europepmc, clinicaltrials, openalex, clinvar")]
     public async Task<string> SearchLiterature(
-        [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials, openalex）")]
+        [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials, openalex, clinvar）")]
         string database,
         [Description("搜索关键词，如 'asthma treatment'")]
         string query,

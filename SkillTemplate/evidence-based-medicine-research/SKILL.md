@@ -20,6 +20,7 @@ read_when:
 > > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > > - `openalex` → OpenAlex API（OurResearch）
+> > - `clinvar` → NCBI E‑utilities（ClinVar）
 > > 返回结果即官方原始数据，不经中间处理或重排序。
 >
 > **限流注意：** 不要同时对同一数据库发起超过 3 个并发检索，防止触发 API 限流。
@@ -68,6 +69,7 @@ bin/GalenQ search pubmed "topic" --max 10 --offset 10
 | 跨学科 / 引用分析 | openalex | — |
 | 语义搜索（自然语言描述） | openalex --semantic | — |
 | 临床试验 | clinicaltrials | — |
+| 基因变异 / 临床意义 | clinvar | — |
 | 没有结果时 | 换另一个数据库重试 | 简化关键词再试 |
 
 ### 结果量诊断
@@ -112,6 +114,10 @@ bin/GalenQ search openalex "<topic>" --max 10
 
 # 语义搜索（OpenAlex 专有，用自然语言描述而非关键词）
 bin/GalenQ search openalex "<paragraph-length description>" --semantic --max 10
+
+# 搜索 ClinVar 基因变异
+bin/GalenQ search clinvar "TP53 R175H" --max 10
+bin/GalenQ search clinvar "BRCA1 AND pathogenic[clinical significance]" --max 10
 ```
 
 ## 阶段一：初稿写作
@@ -204,6 +210,9 @@ bin/GalenQ fetch openalex <DOI>
 
 # 查看临床试验详情
 bin/GalenQ fetch clinicaltrials <NCT_ID>
+
+# 查看 ClinVar 变异详情
+bin/GalenQ fetch clinvar <Variation_ID>
 
 # 验证特定关键词
 bin/GalenQ search pubmed "<author> <year> <keywords>" --max 3
