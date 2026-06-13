@@ -90,7 +90,28 @@ public class ClinVarService : ILiteratureService
         };
 
         var url = BuildUrl(ESummaryUrl, queryParams);
-        var json = await _http.GetStringAsync(url);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.GetAsync(url);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new HttpRequestException(
+                $"Failed to connect to NCBI E-utilities. Please check your network. ({ex.Message})");
+        }
+
+        if ((int)response.StatusCode == 429)
+        {
+            throw new InvalidOperationException(
+                "NCBI API rate limit exceeded (3 req/s without API key). " +
+                "Wait a moment and try again, or set an NCBI API key for higher limits (10 req/s). " +
+                "See: https://ncbi.github.io/ncbi-workshop/how-tos/rate-limiting.html");
+        }
+
+        response.EnsureSuccessStatusCode();
+        var json = await response.Content.ReadAsStringAsync();
         return ParseArticles(json);
     }
 
@@ -108,57 +129,86 @@ public class ClinVarService : ILiteratureService
         {
             if (item.Name == "uids") continue;
 
-            var value = item.Value;
-            var uid = value.TryGetProperty("uid", out var uidEl) ? uidEl.GetString() : item.Name;
+            var v = item.Value;
+            var uid = v.TryGetProperty("uid", out var uidEl) ? uidEl.GetString() : item.Name;
 
+            // title at top level
+            var title = TryGetString(v, "title") ?? uid;
+
+            // variation name from variation_set[0]
             var variationName = "";
-            var geneSymbol = "";
-            var proteinChange = "";
-
-            if (value.TryGetProperty("variation_set", out var variationSet) &&
-                variationSet.ValueKind == JsonValueKind.Array &&
-                variationSet.GetArrayLength() > 0)
+            var cdnaChange = "";
+            if (v.TryGetProperty("variation_set", out var vs) &&
+                vs.ValueKind == JsonValueKind.Array && vs.GetArrayLength() > 0)
             {
-                var variation = variationSet[0];
-                variationName = TryGetString(variation, "variation_name") ?? "";
-                geneSymbol = TryGetString(variation, "gene_symbol") ?? "";
-                proteinChange = TryGetString(variation, "protein_change") ?? "";
+                var firstVar = vs[0];
+                variationName = TryGetString(firstVar, "variation_name") ?? "";
+                cdnaChange = TryGetString(firstVar, "cdna_change") ?? "";
             }
 
+            // gene symbol from genes[0].symbol
+            var geneSymbol = "";
+            if (v.TryGetProperty("genes", out var genes) &&
+                genes.ValueKind == JsonValueKind.Array && genes.GetArrayLength() > 0)
+            {
+                geneSymbol = TryGetString(genes[0], "symbol") ?? "";
+            }
+
+            // protein change at top level
+            var proteinChange = TryGetString(v, "protein_change") ?? "";
+
+            // classification: try germline -> clinical_impact -> oncogenicity
             var clinSig = "";
             var reviewStatus = "";
             var lastEvaluated = "";
+            var conditions = new List<string>();
 
-            if (value.TryGetProperty("clinical_significance", out var cs) &&
-                cs.ValueKind == JsonValueKind.Object)
+            foreach (var key in new[] { "germline_classification", "clinical_impact_classification", "oncogenicity_classification" })
             {
-                clinSig = TryGetString(cs, "description") ?? "";
-                reviewStatus = TryGetString(cs, "review_status") ?? "";
-                lastEvaluated = TryGetString(cs, "last_evaluated") ?? "";
+                if (!v.TryGetProperty(key, out var cls) || cls.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                clinSig = TryGetString(cls, "description") ?? "";
+                reviewStatus = TryGetString(cls, "review_status") ?? "";
+                lastEvaluated = TryGetString(cls, "last_evaluated") ?? "";
+
+                if (cls.TryGetProperty("trait_set", out var ts) && ts.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var trait in ts.EnumerateArray())
+                    {
+                        var name = TryGetString(trait, "trait_name");
+                        if (name is not null)
+                            conditions.Add(name);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(clinSig))
+                    break;
             }
 
-            var conditions = new List<string>();
-            if (value.TryGetProperty("trait_set", out var traitSet) &&
-                traitSet.ValueKind == JsonValueKind.Array)
+            // location from variation_set[0].variation_loc[0]
+            var chromosome = "";
+            var start = "";
+            var stop = "";
+            var assembly = "";
+            if (v.TryGetProperty("variation_set", out var vs2) &&
+                vs2.ValueKind == JsonValueKind.Array && vs2.GetArrayLength() > 0)
             {
-                foreach (var trait in traitSet.EnumerateArray())
+                var firstVar = vs2[0];
+                if (firstVar.TryGetProperty("variation_loc", out var locs) &&
+                    locs.ValueKind == JsonValueKind.Array && locs.GetArrayLength() > 0)
                 {
-                    var traitName = TryGetString(trait, "trait_name");
-                    if (traitName is not null)
-                        conditions.Add(traitName);
+                    var loc = locs[0];
+                    chromosome = TryGetString(loc, "chr") ?? "";
+                    start = TryGetString(loc, "display_start") ?? TryGetString(loc, "start") ?? "";
+                    stop = TryGetString(loc, "display_stop") ?? TryGetString(loc, "stop") ?? "";
+                    assembly = TryGetString(loc, "assembly_name") ?? "";
                 }
             }
 
-            var chromosome = TryGetString(value, "chr") ?? "";
-            var start = TryGetString(value, "start") ?? "";
-            var stop = TryGetString(value, "stop") ?? "";
-            var refAllele = TryGetString(value, "reference_allele") ?? "";
-            var altAllele = TryGetString(value, "alternate_allele") ?? "";
-            var assembly = TryGetString(value, "assembly") ?? "";
-
-            var accession = TryGetString(value, "accession") ?? uid;
-            var title = !string.IsNullOrEmpty(variationName) ? variationName :
-                        !string.IsNullOrEmpty(geneSymbol) ? $"{geneSymbol} ({proteinChange})" : uid;
+            // misc
+            var accession = TryGetString(v, "accession") ?? uid;
+            var objType = TryGetString(v, "obj_type") ?? "";
 
             var abstractParts = new List<string>();
             if (!string.IsNullOrEmpty(clinSig))
@@ -166,13 +216,22 @@ public class ClinVarService : ILiteratureService
             if (!string.IsNullOrEmpty(reviewStatus))
                 abstractParts.Add($"Review Status: {reviewStatus}");
             if (!string.IsNullOrEmpty(lastEvaluated))
-                abstractParts.Add($"Last Evaluated: {lastEvaluated}");
+            {
+                var date = lastEvaluated.Contains(" 00:00")
+                    ? lastEvaluated[..lastEvaluated.IndexOf(" 00:00")]
+                    : lastEvaluated;
+                abstractParts.Add($"Last Evaluated: {date}");
+            }
             if (conditions.Count > 0)
-                abstractParts.Add($"Conditions: {string.Join(", ", conditions)}");
+                abstractParts.Add($"Conditions: {string.Join("; ", conditions)}");
             if (!string.IsNullOrEmpty(geneSymbol))
                 abstractParts.Add($"Gene: {geneSymbol}");
+            if (!string.IsNullOrEmpty(cdnaChange))
+                abstractParts.Add($"Change: {cdnaChange}");
             if (!string.IsNullOrEmpty(proteinChange))
-                abstractParts.Add($"Protein Change: {proteinChange}");
+                abstractParts.Add($"Protein: {proteinChange}");
+            if (!string.IsNullOrEmpty(objType))
+                abstractParts.Add($"Type: {objType}");
             if (!string.IsNullOrEmpty(assembly))
             {
                 var location = $"Location: {assembly}";
@@ -180,8 +239,6 @@ public class ClinVarService : ILiteratureService
                     location += $", chr{chromosome}:{start}-{stop}";
                 abstractParts.Add(location);
             }
-            if (!string.IsNullOrEmpty(refAllele) || !string.IsNullOrEmpty(altAllele))
-                abstractParts.Add($"Variant: {refAllele}>{altAllele}");
 
             var pubDate = !string.IsNullOrEmpty(lastEvaluated) ? lastEvaluated : null;
 
