@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，用于检索公开医学、生物、药学文献数据库（PubMed、Europe PMC、ClinVar）。支持搜索文献、获取摘要等。
+GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，用于检索公开医学、生物、药学文献数据库（PubMed、Europe PMC）。支持搜索文献、获取摘要等。
 
 ## 环境要求
 
@@ -36,7 +36,6 @@ GalenQ.sln
 │       ├── EuropePmc/              # EuropePmcService (EMBL-EBI)
 │       ├── OpenAlex/               # OpenAlexService (OurResearch)
 │       ├── ClinicalTrials/         # ClinicalTrialsService (NLM)
-│       └── ClinVar/                # ClinVarService (NCBI E-utilities)
 ├── GalenQ.CLI/                     # AOT 控制台应用 (System.CommandLine 3.0-preview)
 ├── GalenQ.MCP/                     # AOT MCP 服务器 (ModelContextProtocol SDK)
 ├── GalenQ.Tests/                   # xUnit 测试
@@ -56,7 +55,6 @@ GalenQ.sln
 | Europe PMC | `EuropePmcService` | EMBL-EBI REST API (JSON) | 否 |
 | OpenAlex | `OpenAlexService` | OpenAlex REST API (JSON) | 否 |
 | ClinicalTrials | `ClinicalTrialsService` | ClinicalTrials.gov v2 API (JSON) | 否 |
-| ClinVar | `ClinVarService` | NCBI E-utilities (esearch + esummary JSON) | 可选（3 req/s → 10 req/s） |
 
 搜索走两步：先 ESearch 取 ID 列表，再 EFetch/ESummary 取详情。Europe PMC 一步返回完整结果。
 
@@ -67,8 +65,6 @@ galenq search pubmed "<query>" --max 20 --sort pub_date
 galenq fetch pubmed <pmid>
 galenq search europepmc "<query>" --max 20
 galenq fetch europepmc <pmid>
-galenq search clinvar "TP53 R175H"
-galenq fetch clinvar <id>
 galenq databases
 ```
 
