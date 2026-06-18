@@ -24,7 +24,7 @@ read_when:
 > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > - `openalex` → OpenAlex API（OurResearch）
-> 返回结果即官方原始数据，不经中间处理或重排序。
+> 结果即官方原始数据。少量增强以避免误导：openalex 会把 query 里的年份转成硬过滤、在摘要里附上引用计数（含近 3 年），并提供 `--sort cited_recent` 区分"近期高影响"与"历史经典"。
 
 ## 工作流
 
@@ -85,6 +85,9 @@ bin/GalenQ search pubmed "(<topic>)" --max 5 --sort pub_date
 # 按引用数找高影响力论文（精确查询时使用）
 bin/GalenQ search openalex '"<specific topic>"' --max 5 --sort cited
 
+# 找近期高影响力论文（避免历史经典霸榜，限近 3 年）
+bin/GalenQ search openalex '"<specific topic>"' --max 5 --sort cited_recent
+
 # 语义搜索（适合自然语言描述）
 bin/GalenQ search openalex "<paragraph description>" --max 5 --semantic
 
@@ -144,7 +147,7 @@ bin/GalenQ fetch pubmed --pmids 12345678,87654321 12345678
 
 **回答后主动询问：**
 - 如果只检索了一个数据库 → 询问是否需要换其他数据库补充（如 clinicaltrials 找试验、openalex 做跨学科验证）
-- 如果仅使用默认排序 → 询问是否需要按日期排序看最新研究，或按引用数排序看高影响力论文
+- 如果仅使用默认排序 → 询问是否需要按日期排序看最新研究，或按引用数排序看高影响力论文（注意区分 `--sort cited` 历史经典 vs `--sort cited_recent` 近期高影响）
 
 ## 原则
 

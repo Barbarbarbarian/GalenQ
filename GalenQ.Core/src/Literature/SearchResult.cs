@@ -6,4 +6,5 @@ public class SearchResult
     public IReadOnlyList<Article> Articles { get; init; } = [];
     public required string Query { get; init; }
     public required string Database { get; init; }
+    public string? Notice { get; init; }
 }

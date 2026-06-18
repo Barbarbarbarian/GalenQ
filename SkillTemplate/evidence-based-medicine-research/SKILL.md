@@ -20,7 +20,7 @@ read_when:
 > > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > > - `openalex` → OpenAlex API（OurResearch）
-> > 返回结果即官方原始数据，不经中间处理或重排序。
+> > 结果即官方原始数据。少量增强以避免误导：openalex 会把 query 里的年份转成硬过滤、在摘要里附上引用计数（含近 3 年），并提供 `--sort cited_recent` 区分"近期高影响"与"历史经典"。
 >
 > **限流注意：** 不要同时对同一数据库发起超过 3 个并发检索，防止触发 API 限流。
 > **查询语法：** 各数据库的详细查询语法见本目录下的 `ref/`（按数据库拆分）。
@@ -52,7 +52,10 @@ bin/GalenQ search pubmed "topic" --max 20
 bin/GalenQ search pubmed '"specific topic" treatment --meta-analysis' --max 10 --sort cited
 bin/GalenQ search europepmc '"specific topic"' --max 10 --sort cited
 
-# 按出版日期排序（找最新进展）
+# 找近期高影响力论文（openalex：限近 3 年，避免历史经典霸榜）
+bin/GalenQ search openalex '"specific topic"' --max 10 --sort cited_recent
+
+# 按出版日期排序（找最新进展；注意 recent ≠ 高影响力，需自行判断期刊质量）
 bin/GalenQ search pubmed "topic" --max 10 --sort pub_date
 
 # 翻页（跳过前 N 条结果）
@@ -237,8 +240,8 @@ bin/GalenQ search pubmed "<topic>" --max 10 --sort pub_date
 # 查找正在进行的相关临床试验
 bin/GalenQ search clinicaltrials "<topic>" --max 20
 
-# 在 OpenAlex 中做跨学科补充检索
-bin/GalenQ search openalex "<topic>" --max 10 --sort cited
+# 在 OpenAlex 中做跨学科补充检索（补近期高影响用 cited_recent，补经典用 cited）
+bin/GalenQ search openalex "<topic>" --max 10 --sort cited_recent
 ```
 
 ## 常见陷阱

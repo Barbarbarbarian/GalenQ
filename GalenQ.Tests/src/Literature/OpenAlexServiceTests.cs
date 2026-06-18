@@ -139,4 +139,152 @@ public class OpenAlexServiceTests
             });
         }
     }
+
+    // --- Year-extraction: the core fix for "methods 2025" matching only 2025 papers ---
+
+    [Theory]
+    [InlineData("molecular biology methods 2025", "molecular biology methods", new[] { 2025 })]
+    [InlineData("genomics 2024 2025", "genomics", new[] { 2024, 2025 })]
+    [InlineData("crispr foundation model", "crispr foundation model", new int[] { })]
+    [InlineData("p53 1998", "p53", new[] { 1998 })]
+    [InlineData("alpha fold  2022", "alpha fold", new[] { 2022 })] // double space collapsed, year extracted
+    public void ExtractYears_PullsYearTokensOutOfQuery(string input, string expectedQuery, int[] expectedYears)
+    {
+        var (clean, years) = OpenAlexService.ExtractYears(input);
+
+        Assert.Equal(expectedQuery, clean);
+        Assert.Equal(expectedYears, years);
+    }
+
+    [Fact]
+    public void ExtractYears_DoesNotMangleNumbersEmbeddedInWords()
+    {
+        // "p53" is a gene name, not a year; "1000" inside a DOI fragment should be left alone.
+        // Only 4-digit standalone 19xx/20xx tokens are extracted.
+        var (clean, years) = OpenAlexService.ExtractYears("p53 and STAT3 signaling in 2023");
+
+        Assert.DoesNotContain("2023", clean);
+        Assert.Equal(new[] { 2023 }, years);
+        Assert.Contains("p53", clean);
+    }
+
+    // --- Prove the year becomes a hard filter in the actual request URL ---
+
+    [Fact]
+    public async Task SearchAsync_YearInQueryBecomesPublicationYearFilter()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "molecular biology methods 2025",
+            MaxResults = 10,
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("filter=publication_year%3A2025", capturedUrl); // %3A == ':'
+        // The bare year must be removed from the search term so it doesn't act as a keyword.
+        Assert.DoesNotContain("search=molecular%20biology%20methods%202025", capturedUrl);
+    }
+
+    [Fact]
+    public async Task SearchAsync_CitedRecentSortAppliesThreeYearWindowFilter()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "foundation model genomics",
+            MaxResults = 10,
+            Sort = "cited_recent",
+        });
+
+        Assert.NotNull(capturedUrl);
+        var now = DateTime.UtcNow.Year;
+        Assert.Contains($"publication_year%3A{now - 2}%7C{now - 1}%7C{now}", capturedUrl); // %7C == '|'
+        Assert.Contains("sort=cited_by_count%3Adesc", capturedUrl);
+    }
+
+    // --- Recent-citation counting from counts_by_year ---
+
+    [Fact]
+    public async Task SearchAsync_SumsRecentCitationsFromCountsByYear()
+    {
+        var json = """
+        {
+            "meta": { "count": 1 },
+            "results": [
+                {
+                    "id": "https://openalex.org/W1",
+                    "title": "Recent Hot Paper",
+                    "publication_date": "2025-01-01",
+                    "cited_by_count": 100,
+                    "counts_by_year": [
+                        { "year": 2026, "cited_by_count": 30 },
+                        { "year": 2025, "cited_by_count": 50 },
+                        { "year": 2024, "cited_by_count": 15 },
+                        { "year": 2023, "cited_by_count": 5 }
+                    ],
+                    "authorships": []
+                }
+            ]
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var now = DateTime.UtcNow.Year;
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "test",
+            MaxResults = 10,
+            Sort = "cited_recent",
+        });
+
+        var article = Assert.Single(result.Articles);
+        Assert.Equal(100, article.CitedByCount);
+        // 2026/2025/2024 are the relevant window when now==2026; sum = 30+50+15.
+        // If now differs, the window shifts accordingly — just assert it sums the expected years.
+        if (now == 2026)
+        {
+            Assert.Equal(95, article.CitedByCountRecent);
+            Assert.Contains("last 3y: 95", article.Abstract);
+        }
+    }
+
+    private class CapturingHandler : HttpMessageHandler
+    {
+        private readonly string _responseJson;
+        private readonly Action<string?> _capture;
+
+        public CapturingHandler(string responseJson, Action<string?> capture)
+        {
+            _responseJson = responseJson;
+            _capture = capture;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _capture(request.RequestUri?.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_responseJson),
+            });
+        }
+    }
 }

@@ -15,10 +15,11 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order (relevance / pub_date / cited). cited is supported by europepmc and openalex. Use pub_date for reproducible results." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort: relevance (default, term-frequency match — NOT importance) | pub_date (indexing/recency — recent ≠ high-impact) | cited (lifetime citations — favors historical classics) | cited_recent (openalex/europepmc: citations in last 3y — recent high-impact work). For openalex, year tokens in the query become hard filters." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
+var showScoreOpt = new Option<bool>("--show-score") { Description = "Show a quality signal per result (openalex: cited_by_count + recent citations). Helps judge reliability when skimming." };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
@@ -26,6 +27,7 @@ searchCmd.Options.Add(sortOpt);
 searchCmd.Options.Add(briefOpt);
 searchCmd.Options.Add(semanticOpt);
 searchCmd.Options.Add(offsetOpt);
+searchCmd.Options.Add(showScoreOpt);
 searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(dbArg)!;
@@ -35,6 +37,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var brief = parseResult.GetValue(briefOpt);
     var semantic = parseResult.GetValue(semanticOpt);
     var offset = parseResult.GetValue(offsetOpt);
+    var showScore = parseResult.GetValue(showScoreOpt);
 
     var service = CreateService(db);
     if (service is null)
@@ -46,6 +49,11 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (semantic && db != "openalex")
     {
         Console.Error.WriteLine($"Warning: --semantic is only supported by openalex, ignoring for '{db}'.");
+    }
+
+    if (showScore && db != "openalex")
+    {
+        Console.Error.WriteLine($"Warning: --show-score currently surfaces signal only for openalex, continuing for '{db}'.");
     }
 
     var result = await service.SearchAsync(new SearchRequest
@@ -60,14 +68,25 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     if (result.TotalCount == 0)
     {
-        Console.Error.WriteLine("No results found. Try simplifying your query, using fewer filters, or switching to a different database.");
+        Console.Error.WriteLine("No results found.");
+        Console.Error.WriteLine(SuggestQueryRewrite(query, db));
         return;
     }
+
+    // Service-level notice (e.g. "sorted by recent citations — not classics").
+    if (result.Notice is not null)
+        Console.Error.WriteLine($"Note: {result.Notice}");
+
+    // Cognition hint for pub_date: "most recent" is by indexing time, not importance. This is
+    // the single most common way an outsider misreads GalenQ output.
+    if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
+        Console.Error.WriteLine("Note: sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
 
     Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})\n");
     foreach (var article in result.Articles)
     {
-        Console.WriteLine($"--- PMID: {article.Pmid} ---");
+        var idLabel = article.Pmid ?? article.Id;
+        Console.WriteLine($"--- {idLabel} ---");
         Console.WriteLine($"Title: {article.Title}");
         if (article.Authors.Length > 0)
             Console.WriteLine($"Authors: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " et al." : "")}");
@@ -77,6 +96,15 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Console.WriteLine($"Date: {article.PublicationDate}");
         if (article.Doi is not null)
             Console.WriteLine($"DOI: {article.Doi}");
+        // Quality signal line. OpenAlex carries cited_by_count; show as a dedicated line so an
+        // outsider can spot low- vs high-impact work without reading the abstract.
+        if (showScore && article.CitedByCount.HasValue)
+        {
+            var scoreLine = article.CitedByCountRecent.HasValue
+                ? $"Citations: {article.CitedByCount.Value} total ({article.CitedByCountRecent.Value} in last 3y)"
+                : $"Citations: {article.CitedByCount.Value} total";
+            Console.WriteLine(scoreLine);
+        }
         if (!brief)
             Console.WriteLine(article.Abstract is not null
                 ? $"\nAbstract:\n{article.Abstract}"
@@ -168,6 +196,37 @@ static ILiteratureService? CreateService(string db)
         "openalex" => new OpenAlexService(new HttpClient()),
         _ => null,
     };
+}
+
+// Outsiders rarely know to scope a query. When a search comes back empty (or, by extension,
+// when results look thin), offer concrete rewrites tailored to each database's query dialect.
+static string SuggestQueryRewrite(string query, string db)
+{
+    var tips = db.ToLowerInvariant() switch
+    {
+        "pubmed" => """
+          Tips for a better PubMed query:
+            - Scope to title/abstract: 'CRISPR[Title/Abstract]' instead of just 'CRISPR'
+            - Limit to a journal: 'Nature Methods[Journal]'
+            - Combine with a year: '... AND 2026[PDAT]'
+            - Try europepmc or openalex instead — broader coverage, free full-text search.
+          """,
+        "openalex" => """
+          Tips for a better OpenAlex query:
+            -Use plain language; OpenAlex does full-text search, so 'how does X work' is fine.
+            -A year token (e.g. 2025) auto-becomes a hard publication-year filter.
+            -Add --semantic for paragraph-length natural-language queries.
+            -Add --sort cited_recent to find recent high-impact work.
+          """,
+        "europepmc" => """
+          Tips for a better Europe PMC query:
+            -Use plain language; full-text search across abstracts and (for OA) full text.
+            -Add --sort cited for highly-cited work, --sort pub_date for the newest.
+            -Try openalex for broader coverage and citation-based ranking.
+          """,
+        _ => "Try simplifying your query, using fewer filters, or switching to a different database (see 'galenq databases').",
+    };
+    return tips;
 }
 
 try

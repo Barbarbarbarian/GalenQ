@@ -11,5 +11,8 @@ public class Article
     public string? Doi { get; init; }
     public string? Pmid { get; init; }
     public string? Url { get; init; }
+    public int? CitedByCount { get; init; }
+    public int? CitedByCountRecent { get; init; }
+    public string? SortHint { get; init; }
     public required string Database { get; init; }
 }

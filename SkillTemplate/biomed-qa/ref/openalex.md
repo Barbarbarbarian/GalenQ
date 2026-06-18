@@ -13,9 +13,20 @@ Use precise keywords and quotes (`"machine learning"`) for better results.
 
 | Sort value | Behavior |
 |---|---|
-| (default) | Relevance score |
+| (default) | Relevance score (term-frequency match — NOT importance) |
 | `pub_date` | Publication date (descending) |
-| `cited` | Citation count (descending) |
+| `cited` | Lifetime citation count (descending). Surfaces **historical classics**, not recent trends. |
+| `cited_recent` | Citations within the last 3 years (descending). Use this to find **recent high-impact work** — `cited` lets 10-year-old papers dominate. |
+
+> When sorting by `cited`, GalenQ prints a notice if no year filter applies, suggesting `cited_recent`. When sorting by `pub_date`, GalenQ warns that "recent ≠ high-impact" so you don't mistake freshly-indexed low-quality papers for frontier work.
+
+## Year Filtering (automatic)
+
+A 4-digit year anywhere in the query (e.g. `2025`) is **extracted and turned into a hard `publication_year` filter**, then removed from the search keywords. So `"molecular biology methods 2025"` matches only 2025 papers — the year is a constraint, not a relevance hint.
+
+- Multiple years form a union: `"genomics 2024 2025"` → 2024 OR 2025.
+- Years inside the `--sort cited_recent` window are overridden by that window regardless.
+- Standalone non-year numbers (gene names like `p53`, DOIs) are left untouched.
 
 ## Semantic Search
 
@@ -33,9 +44,11 @@ Uses AI embeddings (GTE Large EN model, 1,024-dim vectors) for meaning-based mat
 | Scenario | Approach |
 |---|---|
 | Discovery / broad topic | Default relevance sort |
-| Find influential papers | Narrow query + `--sort cited` (only when results < 1K) |
+| Find historical influential papers | Narrow query + `--sort cited` (only when results < 1K) |
+| Find **recent** high-impact work | `--sort cited_recent` (last 3 years — avoids classics dominating) |
 | Known vague concept | Semantic search with paragraph description |
-| Latest research | `--sort pub_date` |
+| Latest research | `--sort pub_date` (note: recent ≠ high-impact) |
+| Judge reliability at a glance | Add `--show-score` to print a per-result citation line |
 
 ## Examples
 
@@ -43,8 +56,14 @@ Uses AI embeddings (GTE Large EN model, 1,024-dim vectors) for meaning-based mat
 # Keyword search (relevance sort)
 bin/GalenQ search openalex "machine learning drug discovery" --max 10
 
-# By citation count (query must be narrow)
+# By lifetime citation count — historical classics (query must be narrow)
 bin/GalenQ search openalex '"protein language model"' --max 10 --sort cited
+
+# By recent citations — last 3 years only (recent high-impact work)
+bin/GalenQ search openalex "foundation model genomics" --max 10 --sort cited_recent
+
+# With a quality signal line per result (citations + recent citations)
+bin/GalenQ search openalex "CRISPR base editing" --max 10 --show-score
 
 # Semantic search (natural language)
 bin/GalenQ search openalex "how does the brain predict upcoming words during conversation" --semantic --max 5
