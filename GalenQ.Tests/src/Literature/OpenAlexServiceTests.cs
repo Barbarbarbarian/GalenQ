@@ -267,8 +267,110 @@ public class OpenAlexServiceTests
 
         Assert.NotNull(capturedUrl);
         var now = DateTime.UtcNow.Year;
+        // 3-year window filter is still applied.
         Assert.Contains($"publication_year%3A{now - 2}%7C{now - 1}%7C{now}", capturedUrl); // %7C == '|'
-        Assert.Contains("sort=cited_by_count%3Adesc", capturedUrl);
+        // NO server-side sort — the two-phase rerank pulls relevance-ranked results instead, so a
+        // narrow query isn't drowned out by cross-domain high-cited papers.
+        Assert.DoesNotContain("sort=", capturedUrl);
+        // Over-fetch: per_page = 3× MaxResults (capped at 50) to give the rerank a real pool.
+        Assert.Contains("per_page=30", capturedUrl);
+    }
+
+    // --- Two-phase rerank: the fix for cross-domain high-cited noise on narrow queries ---
+
+    [Fact]
+    public async Task SearchAsync_CitedRecentReranksByCitationsAndTrims()
+    {
+        // Server returns 6 relevance-ranked results (MaxResults=2, 3× pool=6). After rerank by
+        // cited_by_count the two highest should win, regardless of their relevance order.
+        var json = """
+        {
+            "meta": { "count": 6 },
+            "results": [
+                { "id": "https://openalex.org/W1", "title": "relevant low-cite", "publication_date": "2025-01-01", "cited_by_count": 5,  "authorships": [] },
+                { "id": "https://openalex.org/W2", "title": "relevant high-cite", "publication_date": "2025-02-01", "cited_by_count": 500, "authorships": [] },
+                { "id": "https://openalex.org/W3", "title": "mid", "publication_date": "2024-06-01", "cited_by_count": 50, "authorships": [] },
+                { "id": "https://openalex.org/W4", "title": "highest", "publication_date": "2024-09-01", "cited_by_count": 900, "authorships": [] },
+                { "id": "https://openalex.org/W5", "title": "low2", "publication_date": "2025-03-01", "cited_by_count": 3, "authorships": [] },
+                { "id": "https://openalex.org/W6", "title": "low3", "publication_date": "2026-01-01", "cited_by_count": 1, "authorships": [] }
+            ]
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 2,
+            Sort = "cited_recent",
+        });
+
+        // Trimmed to MaxResults=2, and ordered by cited_by_count desc (W4=900, W2=500).
+        Assert.Equal(2, result.Articles.Count);
+        Assert.Equal("W4", result.Articles[0].Id);
+        Assert.Equal(900, result.Articles[0].CitedByCount);
+        Assert.Equal("W2", result.Articles[1].Id);
+        Assert.Equal(500, result.Articles[1].CitedByCount);
+    }
+
+    [Fact]
+    public async Task SearchAsync_CitedRecentPoolCappedAt50()
+    {
+        // MaxResults=30 → 3× would be 90 but capped at 50.
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 30,
+            Sort = "cited_recent",
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("per_page=50", capturedUrl);
+    }
+
+    [Fact]
+    public async Task SearchAsync_CitedRecentNoRerankWhenMaxResultsAtCap()
+    {
+        // When MaxResults >= cap, fetchCount == MaxResults, so no rerank pool exists. The server
+        // request still has no sort (relevance), and results pass through untrimmed/unreranked.
+        var json = """
+        {
+            "meta": { "count": 1 },
+            "results": [
+                { "id": "https://openalex.org/W1", "title": "only", "publication_date": "2025-01-01", "cited_by_count": 10, "authorships": [] }
+            ]
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 50,
+            Sort = "cited_recent",
+        });
+
+        Assert.Contains("per_page=50", capturedUrl);
+        Assert.DoesNotContain("sort=", capturedUrl);
+        // Single result returned as-is (no rerank possible).
+        Assert.Single(result.Articles);
     }
 
     // --- Recent-citation counting from counts_by_year ---

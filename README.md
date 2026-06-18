@@ -7,7 +7,7 @@ Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
 
 - **Search** — Search across 4 databases with keyword or AI semantic search
 - **Abstracts** — Fetch full article abstracts and trial protocols
-- **Sort** — By relevance, publication date, or citation count
+- **Sort** — By relevance, publication date, citation count, or recent high-impact (cited_recent)
 - **CLI** — System.CommandLine interface with tab completion
 - **MCP Server** — Exposes `search_literature` and `fetch_article` tools via stdio
 - **AOT** — Native binaries, no .NET runtime required
@@ -67,7 +67,33 @@ dotnet test
 | `pubmed` | 36M+ biomedical citations | Optional (3→10 req/s) | relevance, pub_date |
 | `europepmc` | 40M+ records + preprints | No | relevance, pub_date, cited |
 | `clinicaltrials` | 500K+ clinical trials | No | relevance |
-| `openalex` | 250M+ scholarly works | No (usage-based billing) | relevance, pub_date, cited |
+| `openalex` | 250M+ scholarly works | No (usage-based billing) | relevance, pub_date, cited, cited_recent |
+
+## Sorting guide (and pitfalls)
+
+Each sort answers a different question — picking the wrong one silently misleads:
+
+| You want | Use | Watch out for |
+|---|---|---|
+| Best matches for a topic | `relevance` (default) | "Relevance" = term-frequency match, **not** importance |
+| The newest papers | `pub_date` | Recent ≠ high-impact. `pub_date` on PubMed is *indexing* date — a freshly-indexed paper from a low-quality journal can top Nature Methods. See the pitfall below. |
+| The most-cited papers ever | `cited` | Favors **historical classics** — a 2015 paper beats a 2025 one. Add a year (e.g. `2024-2026`) to scope it. |
+| Recent high-impact work | `cited_recent` (openalex) | Last 3 years only; relevance pool reranked by citations |
+
+### Pitfall: `--sort pub_date` surfaces freshly-indexed, not high-impact
+
+```bash
+# ❌ Naive use — recent by indexing date, dominated by low-IF journals
+galenq search pubmed "bioinformatics" --max 15 --sort pub_date
+
+# ✅ Scope to a top journal to see real frontier work
+galenq search pubmed "Nature Methods[Journal] AND bioinformatics[Title/Abstract]" --max 15 --sort pub_date
+
+# ✅ Or use openalex cited_recent for recent high-impact across the field
+galenq search openalex "bioinformatics" --max 15 --sort cited_recent
+```
+
+GalenQ deliberately does **not** silently filter by journal reputation (that would impose a static, fast-staling allowlist and override your intent). Instead it prints a notice when you sort by `pub_date` — read the journal names and decide for yourself.
 
 ## License
 

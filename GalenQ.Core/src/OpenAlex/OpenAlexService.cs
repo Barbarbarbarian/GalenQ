@@ -34,32 +34,47 @@ public class OpenAlexService : ILiteratureService
     {
         var sort = request.Sort?.ToLowerInvariant();
         var now = DateTime.UtcNow.Year;
+        var isRecentMode = sort is "cited_recent" or "trending";
 
         // Extract year tokens from the query so they act as a hard filter instead of soft
         // relevance hints. Without this, "methods 2025" returns classics from 2016/2021.
         // Ranges like "2020-2025" are expanded to the full span so no middle year is dropped.
         var (cleanQuery, yearFilter) = ExtractYearFilter(request.Query, now);
 
+        // OpenAlex's `search=` is a soft full-text match. Combined with sort=cited_by_count:desc
+        // it returns the highest-cited papers that merely touch a query term — for a narrow query
+        // like "foundation model genomics" this yields NF-κB / TRIPOD+AI (irrelevant high-cited
+        // reviews). So for cited_recent we do a TWO-PHASE rerank: pull relevance-ranked results
+        // (no server sort) from the 3-year window, then rerank client-side by cited_by_count.
         var sortParam = sort switch
         {
             "pub_date" => "publication_date:desc",
             "cited" => "cited_by_count:desc",
-            // cited_recent = high-impact recent work, NOT historical classics. Constrain to the
-            // last 3 years, then rank by total citations within that window.
-            "cited_recent" or "trending" => "cited_by_count:desc",
+            // cited_recent: NO server sort — we rerank client-side. See rationale above.
+            "cited_recent" or "trending" => null,
             _ => null,
         };
 
         // cited_recent overrides any explicit year window with its own 3-year window.
-        var effectiveYearFilter = sort is "cited_recent" or "trending"
+        var effectiveYearFilter = isRecentMode
             ? $"{now - 2}|{now - 1}|{now}"
             : yearFilter;
+
+        // In recent mode, over-fetch from the server (relevance-ranked) so the client rerank has
+        // a real pool to work with. Cap at 50 — OpenAlex relevance decays fast, and going wider
+        // just reintroduces the cross-domain noise we're trying to avoid.
+        const int rerankCap = 50;
+        const int rerankMultiplier = 3;
+        var fetchCount = isRecentMode
+            ? Math.Min(request.MaxResults * rerankMultiplier, rerankCap)
+            : request.MaxResults;
+        var canRerank = isRecentMode && fetchCount > request.MaxResults;
 
         var searchParam = request.Semantic ? "search.semantic" : "search";
         var page = request.Offset > 0 ? (request.Offset / request.MaxResults) + 1 : 1;
         var url = $"{BaseUrl}/works?" +
                   $"{searchParam}={Uri.EscapeDataString(cleanQuery)}" +
-                  $"&per_page={request.MaxResults}" +
+                  $"&per_page={fetchCount}" +
                   $"&page={page}" +
                   $"&select={SelectFields}";
 
@@ -69,13 +84,39 @@ public class OpenAlexService : ILiteratureService
             url += "&sort=" + Uri.EscapeDataString(sortParam);
 
         string? notice = null;
-        if (sort is "cited_recent" or "trending")
-            notice = $"Sorted by citations within {now - 2}-{now} (recent high-impact work, not historical classics). Window is fixed at 3 years.";
+        if (isRecentMode)
+        {
+            var windowDesc = $"within {now - 2}-{now}";
+            notice = canRerank
+                ? $"Recent high-impact work {windowDesc}: relevance-ranked pool of {fetchCount} reranked by citations (avoids cross-domain high-cited noise). 3-year window is fixed."
+                : $"Recent work {windowDesc} (relevance-ranked; pool too small to rerank, showing as-is). 3-year window is fixed.";
+        }
         else if (sort == "cited" && effectiveYearFilter is null)
+        {
             notice = "Sorted by lifetime citations — this surfaces historical classics, not recent trends. Use --sort cited_recent for recent high-impact work.";
+        }
 
         var json = await _http.GetStringAsync(url);
-        return ParseSearchResponse(json, request, notice, sort is "cited_recent" or "trending", now);
+        var result = ParseSearchResponse(json, request, notice, isRecentMode, now);
+
+        // Phase 2: client-side rerank by cited_by_count, then trim to the requested count.
+        if (canRerank)
+        {
+            var reranked = result.Articles
+                .OrderByDescending(a => a.CitedByCount ?? 0)
+                .Take(request.MaxResults)
+                .ToList();
+            return new SearchResult
+            {
+                TotalCount = result.TotalCount,
+                Articles = reranked,
+                Query = result.Query,
+                Database = result.Database,
+                Notice = result.Notice,
+            };
+        }
+
+        return result;
     }
 
     /// <summary>

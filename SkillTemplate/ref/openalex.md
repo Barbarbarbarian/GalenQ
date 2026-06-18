@@ -16,7 +16,7 @@ Use precise keywords and quotes (`"machine learning"`) for better results.
 | (default) | Relevance score (term-frequency match — NOT importance) |
 | `pub_date` | Publication date (descending) |
 | `cited` | Lifetime citation count (descending). Surfaces **historical classics**, not recent trends. |
-| `cited_recent` | Citations within a fixed **3-year window** (descending). Use this to find **recent high-impact work** — `cited` lets 10-year-old papers dominate. The window is hardcoded; well-suited to fast-moving fields (AI/ML, genomics). For slow fields (evolution, paleontology) where 3 years may yield too few citations, use `cited` with an explicit year range in the query instead. |
+| `cited_recent` | Recent high-impact work via **two-phase rerank**: OpenAlex returns a relevance-ranked pool (last **3 years**, ~3× over-requested), then GalenQ reranks by citation count. This avoids a narrow query being drowned out by cross-domain high-cited reviews that merely touch a search term. The window is fixed at 3 years; well-suited to fast-moving fields (AI/ML, genomics). For slow fields (evolution, paleontology) where 3 years may yield too few citations, use `cited` with an explicit year range in the query instead. |
 
 > When sorting by `cited`, GalenQ prints a notice if no year filter applies, suggesting `cited_recent`. When sorting by `pub_date`, GalenQ warns that "recent ≠ high-impact" so you don't mistake freshly-indexed low-quality papers for frontier work.
 

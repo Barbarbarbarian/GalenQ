@@ -15,7 +15,7 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort: relevance (default, term-frequency match — NOT importance) | pub_date (indexing/recency — recent ≠ high-impact) | cited (lifetime citations — favors historical classics) | cited_recent (openalex/europepmc: citations in last 3y — recent high-impact work). For openalex, year tokens in the query become hard filters." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort: relevance (default, term-frequency match — NOT importance) | pub_date (indexing/recency — recent ≠ high-impact) | cited (lifetime citations — favors historical classics) | cited_recent (openalex only: relevance pool from last 3y reranked by citations — recent high-impact work). For openalex, year tokens in the query become hard filters." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
