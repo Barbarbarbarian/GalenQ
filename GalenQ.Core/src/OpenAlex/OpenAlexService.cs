@@ -14,6 +14,13 @@ public class OpenAlexService : ILiteratureService
     // e.g. "molecular biology methods 2025" -> year 2025 extracted, removed from the search term.
     private static readonly Regex YearRegex = new(@"\b(?:19|20)\d{2}\b", RegexOptions.Compiled);
 
+    // Matches a year RANGE: two years separated by a dash (any width), "to", "until", or
+    // "through". e.g. "2020-2025", "2020 to 2025". We detect ranges BEFORE single years so
+    // "2020-2025" expands to the full span instead of silently collapsing to 2020|2025.
+    private static readonly Regex YearRangeRegex = new(
+        @"\b((?:19|20)\d{2})\s*(?:[-–—]|to|until|through)\s*((?:19|20)\d{2})\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     private readonly HttpClient _http;
 
     public string DatabaseName => "openalex";
@@ -30,8 +37,8 @@ public class OpenAlexService : ILiteratureService
 
         // Extract year tokens from the query so they act as a hard filter instead of soft
         // relevance hints. Without this, "methods 2025" returns classics from 2016/2021.
-        var (cleanQuery, years) = ExtractYears(request.Query);
-        var yearFilter = BuildYearFilter(years, now);
+        // Ranges like "2020-2025" are expanded to the full span so no middle year is dropped.
+        var (cleanQuery, yearFilter) = ExtractYearFilter(request.Query, now);
 
         var sortParam = sort switch
         {
@@ -63,7 +70,7 @@ public class OpenAlexService : ILiteratureService
 
         string? notice = null;
         if (sort is "cited_recent" or "trending")
-            notice = $"Sorted by citations within {now - 2}-{now} (recent high-impact work, not historical classics).";
+            notice = $"Sorted by citations within {now - 2}-{now} (recent high-impact work, not historical classics). Window is fixed at 3 years.";
         else if (sort == "cited" && effectiveYearFilter is null)
             notice = "Sorted by lifetime citations — this surfaces historical classics, not recent trends. Use --sort cited_recent for recent high-impact work.";
 
@@ -72,8 +79,42 @@ public class OpenAlexService : ILiteratureService
     }
 
     /// <summary>
-    /// Pull standalone year tokens out of the query. They become a publication_year filter
-    /// rather than search keywords, so "methods 2025" matches only 2025 papers.
+    /// Extract year tokens (and ranges) from the query and build an OpenAlex
+    /// publication_year filter value. Ranges like "2020-2025" expand to the full span
+    /// so no middle year is dropped. OpenAlex's publication_year filter accepts a
+    /// |-separated year list, which is what we return for any span width.
+    /// </summary>
+    public static (string cleanQuery, string? yearFilter) ExtractYearFilter(string query, int currentYear)
+    {
+        // 1. Detect ranges first, expand them to a concrete year set, remove from query.
+        var rangeYears = new HashSet<int>();
+        var withoutRanges = YearRangeRegex.Replace(query, match =>
+        {
+            var lo = int.TryParse(match.Groups[1].Value, out var a) ? a : 0;
+            var hi = int.TryParse(match.Groups[2].Value, out var b) ? b : 0;
+            if (lo == 0 || hi == 0) return match.Value;
+            var start = Math.Min(lo, hi);
+            var end = Math.Max(lo, hi);
+            for (var y = start; y <= end; y++)
+                rangeYears.Add(y);
+            return "";
+        });
+
+        // 2. Pull remaining standalone single years.
+        var (clean, singles) = ExtractYears(withoutRanges);
+
+        var all = rangeYears.Concat(singles)
+            .Where(y => y >= 1900 && y <= currentYear + 1)
+            .Distinct()
+            .OrderBy(y => y)
+            .ToList();
+
+        if (all.Count == 0) return (clean, null);
+        return (clean, string.Join("|", all));
+    }
+
+    /// <summary>
+    /// Pull standalone year tokens out of a query string. Public for testing.
     /// </summary>
     public static (string cleanQuery, List<int> years) ExtractYears(string query)
     {
@@ -89,17 +130,6 @@ public class OpenAlexService : ILiteratureService
         });
         clean = Regex.Replace(clean, @"\s{2,}", " ").Trim();
         return (clean, years);
-    }
-
-    /// <summary>
-    /// Build an OpenAlex publication_year filter value from extracted years.
-    /// Returns null if no years were found. Single year -> "2025"; a span -> "2024|2025".
-    /// </summary>
-    private static string? BuildYearFilter(List<int> years, int currentYear)
-    {
-        if (years.Count == 0) return null;
-        var distinct = years.Distinct().Where(y => y >= 1900 && y <= currentYear + 1).OrderBy(y => y).ToList();
-        return distinct.Count == 0 ? null : string.Join("|", distinct);
     }
 
     public async Task<Article?> FetchArticleAsync(string id)

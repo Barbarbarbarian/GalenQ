@@ -168,6 +168,60 @@ public class OpenAlexServiceTests
         Assert.Contains("p53", clean);
     }
 
+    // --- Year ranges: the regression the reviewer caught. "2024-2026" must NOT
+    //     silently collapse to 2024|2026 (dropping 2025). It must expand to the full span. ---
+
+    [Theory]
+    [InlineData("evolution 2020-2025", "evolution", "2020|2021|2022|2023|2024|2025")]
+    [InlineData("genomics 2023 to 2025", "genomics", "2023|2024|2025")]
+    [InlineData("paleontology 2018–2024", "paleontology", "2018|2019|2020|2021|2022|2023|2024")] // en dash
+    [InlineData("methods 2022 until 2026", "methods", "2022|2023|2024|2025|2026")]
+    public void ExtractYearFilter_ExpandsRangeToFullSpan(string input, string expectedQuery, string expectedFilter)
+    {
+        var (clean, filter) = OpenAlexService.ExtractYearFilter(input, currentYear: 2026);
+
+        Assert.Equal(expectedQuery, clean);
+        Assert.Equal(expectedFilter, filter);
+    }
+
+    [Fact]
+    public void ExtractYearFilter_RangeBackwardsIsNormalized()
+    {
+        // "2025-2020" written backwards should still cover 2020..2025.
+        var (clean, filter) = OpenAlexService.ExtractYearFilter("covid 2025-2020", currentYear: 2026);
+
+        Assert.Equal("covid", clean);
+        Assert.Equal("2020|2021|2022|2023|2024|2025", filter);
+    }
+
+    [Fact]
+    public void ExtractYearFilter_SingleYearStaysAsBefore()
+    {
+        var (clean, filter) = OpenAlexService.ExtractYearFilter("methods 2025", currentYear: 2026);
+
+        Assert.Equal("methods", clean);
+        Assert.Equal("2025", filter);
+    }
+
+    [Fact]
+    public void ExtractYearFilter_MixedRangeAndSingleYear()
+    {
+        // "2020-2022 and 2025" — the range expands, the stray year adds on.
+        var (clean, filter) = OpenAlexService.ExtractYearFilter("topic 2020-2022 and 2025", currentYear: 2026);
+
+        Assert.Equal("topic and", clean);
+        Assert.Equal("2020|2021|2022|2025", filter);
+    }
+
+    [Fact]
+    public void ExtractYearFilter_NoYearReturnsNullFilter()
+    {
+        var (clean, filter) = OpenAlexService.ExtractYearFilter("crispr foundation model", currentYear: 2026);
+
+        Assert.Equal("crispr foundation model", clean);
+        Assert.Null(filter);
+    }
+
     // --- Prove the year becomes a hard filter in the actual request URL ---
 
     [Fact]

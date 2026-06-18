@@ -16,7 +16,7 @@ Use precise keywords and quotes (`"machine learning"`) for better results.
 | (default) | Relevance score (term-frequency match — NOT importance) |
 | `pub_date` | Publication date (descending) |
 | `cited` | Lifetime citation count (descending). Surfaces **historical classics**, not recent trends. |
-| `cited_recent` | Citations within the last 3 years (descending). Use this to find **recent high-impact work** — `cited` lets 10-year-old papers dominate. |
+| `cited_recent` | Citations within a fixed **3-year window** (descending). Use this to find **recent high-impact work** — `cited` lets 10-year-old papers dominate. The window is hardcoded; well-suited to fast-moving fields (AI/ML, genomics). For slow fields (evolution, paleontology) where 3 years may yield too few citations, use `cited` with an explicit year range in the query instead. |
 
 > When sorting by `cited`, GalenQ prints a notice if no year filter applies, suggesting `cited_recent`. When sorting by `pub_date`, GalenQ warns that "recent ≠ high-impact" so you don't mistake freshly-indexed low-quality papers for frontier work.
 
@@ -24,9 +24,11 @@ Use precise keywords and quotes (`"machine learning"`) for better results.
 
 A 4-digit year anywhere in the query (e.g. `2025`) is **extracted and turned into a hard `publication_year` filter**, then removed from the search keywords. So `"molecular biology methods 2025"` matches only 2025 papers — the year is a constraint, not a relevance hint.
 
-- Multiple years form a union: `"genomics 2024 2025"` → 2024 OR 2025.
-- Years inside the `--sort cited_recent` window are overridden by that window regardless.
+- **Single year**: `"methods 2025"` → only 2025.
+- **Range**: `"evolution 2020-2025"` (also `2020 to 2025`, `2020–2025` with en-dash, `2020 until 2025`) expands to the **full span** — every year from 2020 through 2025. No middle year is dropped.
+- **Multiple discrete years**: `"genomics 2024 2025"` → 2024 OR 2025.
 - Standalone non-year numbers (gene names like `p53`, DOIs) are left untouched.
+- `--sort cited_recent` overrides any query year with its own 3-year window.
 
 ## Semantic Search
 
