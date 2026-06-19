@@ -97,6 +97,33 @@ public class ClinicalTrialsServiceTests
     }
 
     [Fact]
+    public async Task SearchAsync_OffsetSet_NotifiesUnsupportedAndIgnoresIt()
+    {
+        // ClinicalTrials.gov v2 uses token-based pagination; a numeric offset can't be mapped.
+        // We must surface a notice rather than silently returning page 1.
+        var json = """{ "studies": [], "totalCount": 0 }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new ClinicalTrialsService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "clinicaltrials",
+            Query = "covid",
+            MaxResults = 10,
+            Offset = 20,
+        });
+
+        Assert.NotNull(capturedUrl);
+        // No pageToken/page derived from the offset should leak into the URL.
+        Assert.DoesNotContain("pageToken", capturedUrl);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("offset", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task FetchArticleAsync_ReturnsNull_WhenNotFound()
     {
         using var handler = new MockHttpHandler("", statusCode: HttpStatusCode.NotFound);
@@ -122,6 +149,27 @@ public class ClinicalTrialsServiceTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(new HttpResponseMessage(_statusCode)
+            {
+                Content = new StringContent(_responseJson),
+            });
+        }
+    }
+
+    private class CapturingHandler : HttpMessageHandler
+    {
+        private readonly string _responseJson;
+        private readonly Action<string?> _capture;
+
+        public CapturingHandler(string responseJson, Action<string?> capture)
+        {
+            _responseJson = responseJson;
+            _capture = capture;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _capture(request.RequestUri?.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(_responseJson),
             });

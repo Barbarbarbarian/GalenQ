@@ -373,6 +373,32 @@ public class OpenAlexServiceTests
         Assert.Single(result.Articles);
     }
 
+    [Fact]
+    public async Task SearchAsync_CitedRecentWithOffset_NotifiesUnsupported()
+    {
+        // The two-phase rerank operates on a single inflated page; offset paging past page 1 would
+        // yield overlapping slices. We surface a notice rather than return a misleading page 2.
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 10,
+            Sort = "cited_recent",
+            Offset = 20,
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("offset", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
     // --- Recent-citation counting from counts_by_year ---
 
     [Fact]

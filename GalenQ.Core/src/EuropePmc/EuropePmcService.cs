@@ -32,9 +32,15 @@ public class EuropePmcService : ILiteratureService
             queryParams["sort"] = "CITED desc";
         // 默认 RELEVANCE
 
+        // Europe PMC uses cursor-based pagination (cursorMark), which can't be derived from a
+        // numeric offset. Surfacing this as a notice rather than silently returning page 1.
+        string? notice = request.Offset > 0
+            ? "Europe PMC uses cursor-based pagination; --offset is not supported and was ignored (page 1 returned)."
+            : null;
+
         var url = BuildUrl(queryParams);
         var json = await _http.GetStringAsync(url);
-        return ParseSearchResponse(json, request);
+        return ParseSearchResponse(json, request, notice);
     }
 
     public async Task<Article?> FetchArticleAsync(string id)
@@ -49,12 +55,12 @@ public class EuropePmcService : ILiteratureService
 
         var url = BuildUrl(queryParams);
         var json = await _http.GetStringAsync(url);
-        var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id });
+        var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id }, null);
 
         return result.Articles.Count > 0 ? result.Articles[0] : null;
     }
 
-    private static SearchResult ParseSearchResponse(string json, SearchRequest request)
+    private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -80,6 +86,7 @@ public class EuropePmcService : ILiteratureService
             Articles = articles,
             Query = request.Query,
             Database = "europepmc",
+            Notice = notice,
         };
     }
 

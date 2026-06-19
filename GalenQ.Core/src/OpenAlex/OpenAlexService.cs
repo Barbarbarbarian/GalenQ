@@ -84,7 +84,14 @@ public class OpenAlexService : ILiteratureService
             url += "&sort=" + Uri.EscapeDataString(sortParam);
 
         string? notice = null;
-        if (isRecentMode)
+        if (isRecentMode && request.Offset > 0)
+        {
+            // The two-phase rerank operates on a single inflated page; Skip(offset) is never
+            // applied, so paging past page 1 yields overlapping/inconsistent slices. Rather than
+            // return a misleading "page 2", surface the limitation.
+            notice = $"cited_recent is a single-shot 'best of the recent pool' ranking; --offset is not supported and was ignored (showing top {request.MaxResults}).";
+        }
+        else if (isRecentMode)
         {
             var windowDesc = $"within {now - 2}-{now}";
             notice = canRerank

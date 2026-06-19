@@ -32,7 +32,14 @@ public class ClinicalTrialsService : ILiteratureService
                   (sort is not null ? $"&sort={sort}" : "");
 
         var json = await _http.GetStringAsync(url);
-        return ParseSearchResponse(json, request);
+
+        // ClinicalTrials.gov v2 uses token-based pagination (pageToken/nextPageToken), which can't
+        // be derived from a numeric offset. Surfacing this rather than silently returning page 1.
+        var notice = request.Offset > 0
+            ? "ClinicalTrials.gov uses token-based pagination; --offset is not supported and was ignored (page 1 returned)."
+            : null;
+
+        return ParseSearchResponse(json, request, notice);
     }
 
     public async Task<Article?> FetchArticleAsync(string id)
@@ -51,7 +58,7 @@ public class ClinicalTrialsService : ILiteratureService
         }
     }
 
-    private static SearchResult ParseSearchResponse(string json, SearchRequest request)
+    private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -68,6 +75,7 @@ public class ClinicalTrialsService : ILiteratureService
             Articles = studies,
             Query = request.Query,
             Database = "clinicaltrials",
+            Notice = notice,
         };
     }
 

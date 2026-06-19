@@ -157,7 +157,7 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             continue;
         }
 
-        Console.WriteLine($"--- PMID: {article.Pmid} ---");
+        Console.WriteLine($"--- {article.Pmid ?? article.Id} ---");
         Console.WriteLine($"Title: {article.Title}");
         if (article.Authors.Length > 0)
             Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");

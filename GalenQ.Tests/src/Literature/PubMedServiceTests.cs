@@ -146,6 +146,66 @@ public class PubMedServiceTests
     }
 
     [Fact]
+    public async Task SearchAsync_InvalidSort_NotifiesAndDropsIt()
+    {
+        // PubMed has no citation-count sort; `cited` must not be forwarded to NCBI (it would be
+        // silently ignored). We surface a notice and omit the sort param entirely.
+        var json = """
+        {
+            "esearchresult": {
+                "count": "0",
+                "idlist": []
+            }
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, " ", url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "cancer",
+            Sort = "cited",
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.DoesNotContain("sort=cited", capturedUrl);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("no 'cited' sort", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ValidSortPubDate_IsForwarded()
+    {
+        var json = """
+        {
+            "esearchresult": {
+                "count": "0",
+                "idlist": []
+            }
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, " ", url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "cancer",
+            Sort = "pub_date",
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("sort=pub_date", capturedUrl);
+    }
+
+    [Fact]
     public async Task FetchArticleAsync_ReturnsSingleArticle()
     {
         var xml = """
@@ -199,6 +259,33 @@ public class PubMedServiceTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var content = request.RequestUri?.AbsoluteUri.Contains("esearch") == true
+                ? _searchJson
+                : _fetchXml;
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(content),
+            });
+        }
+    }
+
+    private class CapturingHandler : HttpMessageHandler
+    {
+        private readonly string _searchJson;
+        private readonly string _fetchXml;
+        private readonly Action<string?> _capture;
+
+        public CapturingHandler(string searchJson, string fetchXml, Action<string?> capture)
+        {
+            _searchJson = searchJson;
+            _fetchXml = fetchXml;
+            _capture = capture;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _capture(request.RequestUri?.AbsoluteUri);
             var content = request.RequestUri?.AbsoluteUri.Contains("esearch") == true
                 ? _searchJson
                 : _fetchXml;

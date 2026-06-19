@@ -55,19 +55,21 @@ internal class LiteratureTools
 
         if (result.Articles.Count == 0)
         {
-            return $"未找到与 '{query}' 相关的文献。";
+            return string.IsNullOrEmpty(result.Notice)
+                ? $"未找到与 '{query}' 相关的文献。"
+                : $"未找到与 '{query}' 相关的文献。\n注意: {result.Notice}";
         }
 
-        var lines = new List<string>
-        {
-            $"共找到 {result.TotalCount} 条结果，显示前 {result.Articles.Count} 条",
-            "",
-        };
+        var lines = new List<string>();
+        if (!string.IsNullOrEmpty(result.Notice))
+            lines.Add($"注意: {result.Notice}");
+        lines.Add($"共找到 {result.TotalCount} 条结果，显示前 {result.Articles.Count} 条");
+        lines.Add("");
 
         for (int i = 0; i < result.Articles.Count; i++)
         {
             var a = result.Articles[i];
-            lines.Add($"{i + 1}. PMID: {a.Pmid}");
+            lines.Add($"{i + 1}. ID: {a.Pmid ?? a.Id}");
             lines.Add($"   标题: {a.Title}");
             if (a.Authors.Length > 0)
                 lines.Add($"   作者: {string.Join(", ", a.Authors.Take(3))}{(a.Authors.Length > 3 ? " 等" : "")}");
@@ -123,22 +125,22 @@ internal class LiteratureTools
 
             var lines = new List<string>
             {
-                $"--- PMID: {article.Pmid} ---",
+                $"--- ID: {article.Pmid ?? article.Id} ---",
                 $"标题: {article.Title}",
             };
 
-        if (article.Authors.Length > 0)
-            lines.Add($"作者: {string.Join(", ", article.Authors)}");
-        if (article.Journal is not null)
-            lines.Add($"期刊: {article.Journal}");
-        if (article.PublicationDate is not null)
-            lines.Add($"日期: {article.PublicationDate}");
-        if (article.Doi is not null)
-            lines.Add($"DOI: {article.Doi}");
-        if (article.Url is not null)
-            lines.Add($"URL: {article.Url}");
-        if (article.Abstract is not null)
-            lines.Add($"\n摘要:\n{article.Abstract}");
+            if (article.Authors.Length > 0)
+                lines.Add($"作者: {string.Join(", ", article.Authors)}");
+            if (article.Journal is not null)
+                lines.Add($"期刊: {article.Journal}");
+            if (article.PublicationDate is not null)
+                lines.Add($"日期: {article.PublicationDate}");
+            if (article.Doi is not null)
+                lines.Add($"DOI: {article.Doi}");
+            if (article.Url is not null)
+                lines.Add($"URL: {article.Url}");
+            if (article.Abstract is not null)
+                lines.Add($"\n摘要:\n{article.Abstract}");
 
             results.Add(string.Join("\n", lines));
         }

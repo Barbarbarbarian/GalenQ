@@ -11,6 +11,13 @@ public class PubMedService : ILiteratureService
     private const string ESearchUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
     private const string EFetchUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
 
+    // Valid esearch sort values for PubMed (per NCBI E-utilities docs).
+    // NOTE: there is NO citation-count sort — `cited` is silently accepted but ignored by NCBI.
+    private static readonly HashSet<string> ValidSorts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pub_date", "Author", "JournalName", "Last Author", "Recently Added", "Relevance", "Title",
+    };
+
     private readonly HttpClient _http;
 
     public string DatabaseName => "pubmed";
@@ -31,9 +38,29 @@ public class PubMedService : ILiteratureService
             ["retstart"] = request.Offset.ToString(),
         };
 
+        // Validate sort: NCBI silently ignores unknown sort values, so `--sort cited` would
+        // look like it worked while actually returning relevance order. Map a couple of the
+        // cross-DB aliases, and surface a notice when we drop an unrecognized one.
+        string? notice = null;
         if (request.Sort is not null)
         {
-            queryParams["sort"] = request.Sort;
+            var sort = request.Sort.ToLowerInvariant() switch
+            {
+                // `relevance` is a cross-DB alias used by EuropePMC/OpenAlex; PubMed spells it "Relevance".
+                "relevance" => "Relevance",
+                _ => request.Sort,
+            };
+
+            if (ValidSorts.Contains(sort))
+            {
+                queryParams["sort"] = sort;
+            }
+            else
+            {
+                notice = $"PubMed has no '{request.Sort}' sort (citation-based sorting isn't supported). " +
+                         "Falling back to default (most recent). Supported: " +
+                         $"{string.Join(", ", ValidSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
+            }
         }
 
         var url = BuildUrl(ESearchUrl, queryParams);
@@ -47,6 +74,7 @@ public class PubMedService : ILiteratureService
                 Articles = [],
                 Query = request.Query,
                 Database = "pubmed",
+                Notice = notice,
             };
         }
 
@@ -60,6 +88,7 @@ public class PubMedService : ILiteratureService
             Articles = articles,
             Query = request.Query,
             Database = "pubmed",
+            Notice = notice,
         };
     }
 

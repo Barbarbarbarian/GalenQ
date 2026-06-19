@@ -168,6 +168,38 @@ public class EuropePmcServiceTests
         Assert.Null(article);
     }
 
+    [Fact]
+    public async Task SearchAsync_OffsetSet_NotifiesUnsupportedAndIgnoresIt()
+    {
+        // Europe PMC uses cursor-based pagination (cursorMark); a numeric offset can't be mapped.
+        // We must surface a notice rather than silently returning page 1.
+        var json = """
+        {
+            "hitCount": 0,
+            "resultList": { "result": [] }
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "cancer",
+            MaxResults = 10,
+            Offset = 20,
+        });
+
+        Assert.NotNull(capturedUrl);
+        // Neither a derived page nor a cursorMark should leak into the URL.
+        Assert.DoesNotContain("cursorMark", capturedUrl);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("offset", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _responseJson;
@@ -179,6 +211,27 @@ public class EuropePmcServiceTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_responseJson),
+            });
+        }
+    }
+
+    private class CapturingHandler : HttpMessageHandler
+    {
+        private readonly string _responseJson;
+        private readonly Action<string?> _capture;
+
+        public CapturingHandler(string responseJson, Action<string?> capture)
+        {
+            _responseJson = responseJson;
+            _capture = capture;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _capture(request.RequestUri?.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(_responseJson),
