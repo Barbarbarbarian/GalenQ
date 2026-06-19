@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，用于检索公开医学、生物、药学文献数据库（PubMed、Europe PMC）。支持搜索文献、获取摘要等。
+GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，用于检索公开医学、生物、药学文献数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex）。支持搜索文献、获取摘要等。
 
 ## 环境要求
 
@@ -39,10 +39,10 @@ GalenQ.sln
 ├── GalenQ.CLI/                     # AOT 控制台应用 (System.CommandLine 3.0-preview)
 ├── GalenQ.MCP/                     # AOT MCP 服务器 (ModelContextProtocol SDK)
 ├── GalenQ.Tests/                   # xUnit 测试
-├── SkillTemplate/                  # Agent Skill 模板（循证研究工作流）
-│   └── SKILL.md
+├── SkillTemplate/                  # Agent Skill 模板（循证研究 / 快速问答工作流）
+│   ├── evidence-based-medicine-research/
+│   └── biomed-qa/
 ├── Publish.ps1                     # 发布脚本，输出到 Publish/<Version>/<rid>/{CLI,MCP,Skill}/
-
 ```
 
 ## 数据库架构
