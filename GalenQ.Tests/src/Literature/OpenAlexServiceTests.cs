@@ -276,6 +276,44 @@ public class OpenAlexServiceTests
         Assert.Contains("per_page=30", capturedUrl);
     }
 
+    [Fact]
+    public async Task SearchAsync_UnknownSort_NotifiesAndFallsBackToRelevance()
+    {
+        // An unrecognized sort must not be forwarded to OpenAlex (it would error). Surface it
+        // and fall back to relevance (no server sort param).
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 5,
+            Sort = "bogus",
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.DoesNotContain("sort=bogus", capturedUrl);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("no 'bogus' sort", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SupportedSorts_ContainsExpectedAliases()
+    {
+        var service = new OpenAlexService(new HttpClient());
+        Assert.Contains("relevance", service.SupportedSorts);
+        Assert.Contains("pub_date", service.SupportedSorts);
+        Assert.Contains("cited", service.SupportedSorts);
+        Assert.Contains("cited_recent", service.SupportedSorts);
+        // `trending` was an undocumented alias for cited_recent; it has been removed.
+        Assert.DoesNotContain("trending", service.SupportedSorts);
+    }
+
     // --- Two-phase rerank: the fix for cross-domain high-cited noise on narrow queries ---
 
     [Fact]

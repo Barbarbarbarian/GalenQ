@@ -11,6 +11,11 @@ public class EuropePmcService : ILiteratureService
 
     public string DatabaseName => "europepmc";
 
+    public IReadOnlySet<string> SupportedSorts { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "relevance", "pub_date", "cited",
+    };
+
     public EuropePmcService(HttpClient http)
     {
         _http = http;
@@ -34,11 +39,19 @@ public class EuropePmcService : ILiteratureService
 
         // Europe PMC uses cursor-based pagination (cursorMark), which can't be derived from a
         // numeric offset. Surfacing this as a notice rather than silently returning page 1.
-        string? notice = request.Offset > 0
-            ? "Europe PMC uses cursor-based pagination; --offset is not supported and was ignored (page 1 returned)."
-            : null;
+        // Likewise surface unrecognized sorts (Europe PMC would silently fall back to relevance).
+        string? notice = null;
+        if (request.Offset > 0)
+        {
+            notice = "Europe PMC uses cursor-based pagination; --offset is not supported and was ignored (page 1 returned).";
+        }
+        else if (request.Sort is not null && !SupportedSorts.Contains(request.Sort))
+        {
+            notice = $"Europe PMC has no '{request.Sort}' sort. Falling back to relevance. " +
+                     $"Supported: {string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
+        }
 
-        var url = BuildUrl(queryParams);
+        var url = UrlBuilder.Build(BaseUrl, queryParams);
         var json = await _http.GetStringAsync(url);
         return ParseSearchResponse(json, request, notice);
     }
@@ -53,7 +66,7 @@ public class EuropePmcService : ILiteratureService
             ["pageSize"] = "1",
         };
 
-        var url = BuildUrl(queryParams);
+        var url = UrlBuilder.Build(BaseUrl, queryParams);
         var json = await _http.GetStringAsync(url);
         var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id }, null);
 
@@ -164,13 +177,6 @@ public class EuropePmcService : ILiteratureService
             .Replace("</u>", "");
 
         return System.Text.RegularExpressions.Regex.Replace(result, "<[^>]*>", "").Trim();
-    }
-
-    private static string BuildUrl(Dictionary<string, string> queryParams)
-    {
-        var query = string.Join("&", queryParams.Select(kv =>
-            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-        return $"{BaseUrl}?{query}";
     }
 }
 

@@ -15,7 +15,7 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort: relevance (default, term-frequency match — NOT importance) | pub_date (indexing/recency — recent ≠ high-impact) | cited (lifetime citations — favors historical classics) | cited_recent (openalex only: relevance pool from last 3y reranked by citations — recent high-impact work). For openalex, year tokens in the query become hard filters." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order. Support varies by database: pubmed=pub_date,relevance; europepmc=pub_date,cited; clinicaltrials=pub_date,relevance; openalex=pub_date,cited,cited_recent. Unrecognized values fall back to relevance with a notice. See 'galenq databases'." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
@@ -54,6 +54,20 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (showScore && db != "openalex")
     {
         Console.Error.WriteLine($"Warning: --show-score currently surfaces signal only for openalex, continuing for '{db}'.");
+    }
+
+    // Clamp/validate pagination inputs. Negative offset would produce a malformed request
+    // (e.g. NCBI retstart=-5); a non-positive max would divide-by-zero in OpenAlex's page math
+    // or yield empty pages everywhere.
+    if (offset < 0)
+    {
+        Console.Error.WriteLine($"Warning: --offset {offset} is negative, treating as 0.");
+        offset = 0;
+    }
+    if (max <= 0)
+    {
+        Console.Error.WriteLine($"Warning: --max {max} must be positive, using default 20.");
+        max = 20;
     }
 
     var result = await service.SearchAsync(new SearchRequest

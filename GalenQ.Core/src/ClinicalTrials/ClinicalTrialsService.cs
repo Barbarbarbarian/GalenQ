@@ -12,6 +12,11 @@ public class ClinicalTrialsService : ILiteratureService
 
     public string DatabaseName => "clinicaltrials";
 
+    public IReadOnlySet<string> SupportedSorts { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "relevance", "pub_date",
+    };
+
     public ClinicalTrialsService(HttpClient http)
     {
         _http = http;
@@ -35,9 +40,13 @@ public class ClinicalTrialsService : ILiteratureService
 
         // ClinicalTrials.gov v2 uses token-based pagination (pageToken/nextPageToken), which can't
         // be derived from a numeric offset. Surfacing this rather than silently returning page 1.
+        // Likewise surface unrecognized sorts (the API would silently fall back to relevance).
         var notice = request.Offset > 0
             ? "ClinicalTrials.gov uses token-based pagination; --offset is not supported and was ignored (page 1 returned)."
-            : null;
+            : (request.Sort is not null && !SupportedSorts.Contains(request.Sort)
+                ? $"ClinicalTrials.gov has no '{request.Sort}' sort. Falling back to relevance. " +
+                  $"Supported: {string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}."
+                : null);
 
         return ParseSearchResponse(json, request, notice);
     }

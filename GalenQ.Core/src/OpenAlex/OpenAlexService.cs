@@ -25,6 +25,11 @@ public class OpenAlexService : ILiteratureService
 
     public string DatabaseName => "openalex";
 
+    public IReadOnlySet<string> SupportedSorts { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "relevance", "pub_date", "cited", "cited_recent",
+    };
+
     public OpenAlexService(HttpClient http)
     {
         _http = http;
@@ -34,7 +39,17 @@ public class OpenAlexService : ILiteratureService
     {
         var sort = request.Sort?.ToLowerInvariant();
         var now = DateTime.UtcNow.Year;
-        var isRecentMode = sort is "cited_recent" or "trending";
+        var isRecentMode = sort == "cited_recent";
+
+        // Unknown sort: OpenAlex would error on an unrecognized server sort param, and silently
+        // fall back if no sort is sent. Surface the typo rather than let it slip through.
+        string? unknownSortNotice = null;
+        if (sort is not null && !SupportedSorts.Contains(sort))
+        {
+            unknownSortNotice = $"OpenAlex has no '{request.Sort}' sort. Falling back to relevance. " +
+                                $"Supported: {string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
+            sort = null;
+        }
 
         // Extract year tokens from the query so they act as a hard filter instead of soft
         // relevance hints. Without this, "methods 2025" returns classics from 2016/2021.
@@ -51,7 +66,7 @@ public class OpenAlexService : ILiteratureService
             "pub_date" => "publication_date:desc",
             "cited" => "cited_by_count:desc",
             // cited_recent: NO server sort — we rerank client-side. See rationale above.
-            "cited_recent" or "trending" => null,
+            "cited_recent" => null,
             _ => null,
         };
 
@@ -83,7 +98,7 @@ public class OpenAlexService : ILiteratureService
         if (sortParam is not null)
             url += "&sort=" + Uri.EscapeDataString(sortParam);
 
-        string? notice = null;
+        string? notice = unknownSortNotice;
         if (isRecentMode && request.Offset > 0)
         {
             // The two-phase rerank operates on a single inflated page; Skip(offset) is never

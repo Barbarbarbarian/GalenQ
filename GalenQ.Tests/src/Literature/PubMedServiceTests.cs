@@ -146,6 +146,16 @@ public class PubMedServiceTests
     }
 
     [Fact]
+    public void SupportedSorts_ContainsExpectedAliases()
+    {
+        var service = new PubMedService(new HttpClient());
+        Assert.Contains("pub_date", service.SupportedSorts);
+        Assert.Contains("relevance", service.SupportedSorts);
+        // PubMed notably has NO citation-count sort.
+        Assert.DoesNotContain("cited", service.SupportedSorts);
+    }
+
+    [Fact]
     public async Task SearchAsync_InvalidSort_NotifiesAndDropsIt()
     {
         // PubMed has no citation-count sort; `cited` must not be forwarded to NCBI (it would be

@@ -26,7 +26,7 @@ internal class LiteratureTools
         string query,
         [Description("返回结果最大数量（默认 20）")]
         int maxResults = 20,
-        [Description("排序方式: relevance（最匹配）或 pub_date（出版日期）")]
+        [Description("排序方式。各数据库支持不同: pubmed 支持 pub_date/relevance; europepmc 支持 pub_date/cited; clinicaltrials 支持 pub_date/relevance; openalex 支持 pub_date/cited/cited_recent。留空默认按相关性")]
         string? sort = null,
         [Description("使用 AI 语义搜索（仅 openalex 支持），适合自然语言描述")]
         bool semantic = false,
@@ -41,6 +41,18 @@ internal class LiteratureTools
         if (semantic && !database.Equals("openalex", StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine($"Warning: semantic search is only supported by openalex, ignoring for '{database}'.");
+        }
+
+        // Clamp/validate pagination inputs (mirrors the CLI guards).
+        if (offset < 0)
+        {
+            Console.Error.WriteLine($"Warning: offset {offset} is negative, treating as 0.");
+            offset = 0;
+        }
+        if (maxResults <= 0)
+        {
+            Console.Error.WriteLine($"Warning: maxResults {maxResults} must be positive, using default 20.");
+            maxResults = 20;
         }
 
         var result = await service.SearchAsync(new SearchRequest

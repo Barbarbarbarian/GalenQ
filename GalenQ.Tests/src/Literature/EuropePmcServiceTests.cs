@@ -200,6 +200,45 @@ public class EuropePmcServiceTests
         Assert.Contains("offset", result.Notice, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task SearchAsync_UnknownSort_NotifiesAndDoesNotForward()
+    {
+        // Europe PMC would silently fall back to relevance for an unknown sort. Surface it instead.
+        var json = """
+        {
+            "hitCount": 0,
+            "resultList": { "result": [] }
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "cancer",
+            Sort = "bogus",
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.DoesNotContain("sort=bogus", capturedUrl);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("no 'bogus' sort", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SupportedSorts_ContainsExpectedAliases()
+    {
+        var service = new EuropePmcService(new HttpClient());
+        Assert.Contains("relevance", service.SupportedSorts);
+        Assert.Contains("pub_date", service.SupportedSorts);
+        Assert.Contains("cited", service.SupportedSorts);
+        Assert.DoesNotContain("cited_recent", service.SupportedSorts);
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _responseJson;

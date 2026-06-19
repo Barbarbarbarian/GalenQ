@@ -135,6 +135,16 @@ public class ClinicalTrialsServiceTests
         Assert.Null(article);
     }
 
+    [Fact]
+    public void SupportedSorts_ContainsExpectedAliases()
+    {
+        var service = new ClinicalTrialsService(new HttpClient());
+        Assert.Contains("relevance", service.SupportedSorts);
+        Assert.Contains("pub_date", service.SupportedSorts);
+        Assert.DoesNotContain("cited", service.SupportedSorts);
+        Assert.DoesNotContain("cited_recent", service.SupportedSorts);
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _responseJson;

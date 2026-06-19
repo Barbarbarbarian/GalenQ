@@ -11,12 +11,21 @@ public class PubMedService : ILiteratureService
     private const string ESearchUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
     private const string EFetchUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
 
-    // Valid esearch sort values for PubMed (per NCBI E-utilities docs).
+    // Valid esearch sort aliases for PubMed (lowercase caller-facing) → NCBI API spelling.
     // NOTE: there is NO citation-count sort — `cited` is silently accepted but ignored by NCBI.
-    private static readonly HashSet<string> ValidSorts = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string> SortAliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        "pub_date", "Author", "JournalName", "Last Author", "Recently Added", "Relevance", "Title",
+        ["pub_date"] = "pub_date",
+        ["relevance"] = "Relevance",
+        ["author"] = "Author",
+        ["journalname"] = "JournalName",
+        ["last author"] = "Last Author",
+        ["recently added"] = "Recently Added",
+        ["title"] = "Title",
     };
+
+    public IReadOnlySet<string> SupportedSorts { get; } = new HashSet<string>(
+        SortAliases.Keys, StringComparer.OrdinalIgnoreCase);
 
     private readonly HttpClient _http;
 
@@ -39,31 +48,24 @@ public class PubMedService : ILiteratureService
         };
 
         // Validate sort: NCBI silently ignores unknown sort values, so `--sort cited` would
-        // look like it worked while actually returning relevance order. Map a couple of the
-        // cross-DB aliases, and surface a notice when we drop an unrecognized one.
+        // look like it worked while actually returning relevance order. Map aliases → API
+        // spelling, and surface a notice when we drop an unrecognized one.
         string? notice = null;
         if (request.Sort is not null)
         {
-            var sort = request.Sort.ToLowerInvariant() switch
+            if (SortAliases.TryGetValue(request.Sort, out var apiSort))
             {
-                // `relevance` is a cross-DB alias used by EuropePMC/OpenAlex; PubMed spells it "Relevance".
-                "relevance" => "Relevance",
-                _ => request.Sort,
-            };
-
-            if (ValidSorts.Contains(sort))
-            {
-                queryParams["sort"] = sort;
+                queryParams["sort"] = apiSort;
             }
             else
             {
                 notice = $"PubMed has no '{request.Sort}' sort (citation-based sorting isn't supported). " +
                          "Falling back to default (most recent). Supported: " +
-                         $"{string.Join(", ", ValidSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
+                         $"{string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
             }
         }
 
-        var url = BuildUrl(ESearchUrl, queryParams);
+        var url = UrlBuilder.Build(ESearchUrl, queryParams);
         var response = await _http.GetFromJsonAsync(url, ESearchJsonContext.Default.ESearchResponse);
 
         if (response?.ESearchResult is null || response.ESearchResult.IdList is null)
@@ -110,7 +112,7 @@ public class PubMedService : ILiteratureService
             ["rettype"] = "abstract",
         };
 
-        var url = BuildUrl(EFetchUrl, queryParams);
+        var url = UrlBuilder.Build(EFetchUrl, queryParams);
         var xml = await _http.GetStringAsync(url);
         return ParseArticles(xml);
     }
@@ -203,13 +205,6 @@ public class PubMedService : ILiteratureService
             .Elements("ArticleId")
             .FirstOrDefault(e => e.Attribute("IdType")?.Value == "doi")
             ?.Value;
-    }
-
-    private static string BuildUrl(string baseUrl, Dictionary<string, string> queryParams)
-    {
-        var query = string.Join("&", queryParams.Select(kv =>
-            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-        return $"{baseUrl}?{query}";
     }
 }
 
