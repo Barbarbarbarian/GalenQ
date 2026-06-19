@@ -1,6 +1,6 @@
 # GalenQ
 
-> **Langues :** [English](README.md) | Français
+> **Langues :** [English](README.md) | Français | [简体中文](README.zh-CN.md)
 
 Outil de recherche de littérature biomédicale et scientifique avec interfaces CLI et MCP.
 Prend en charge PubMed, Europe PMC, ClinicalTrials.gov et OpenAlex.
