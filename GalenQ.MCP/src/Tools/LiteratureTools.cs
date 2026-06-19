@@ -18,24 +18,24 @@ internal class LiteratureTools
     };
 
     [McpServerTool]
-    [Description("搜索学术文献，返回文章标题、摘要、作者等详细信息。支持数据库: pubmed, europepmc, clinicaltrials, openalex")]
+    [Description("Search scholarly literature; returns article titles, abstracts, authors and other details. Supported databases: pubmed, europepmc, clinicaltrials, openalex")]
     public async Task<string> SearchLiterature(
-        [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials, openalex）")]
+        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex)")]
         string database,
-        [Description("搜索关键词，如 'asthma treatment'")]
+        [Description("Search keywords, e.g. 'asthma treatment'")]
         string query,
-        [Description("返回结果最大数量（默认 20）")]
+        [Description("Maximum number of results (default 20)")]
         int maxResults = 20,
-        [Description("排序方式。各数据库支持不同: pubmed 支持 pub_date/relevance; europepmc 支持 pub_date/cited; clinicaltrials 支持 pub_date/relevance; openalex 支持 pub_date/cited/cited_recent。留空默认按相关性")]
+        [Description("Sort order. Support varies by database: pubmed supports pub_date/relevance; europepmc supports pub_date/cited; clinicaltrials supports pub_date/relevance; openalex supports pub_date/cited/cited_recent. Leave empty for relevance.")]
         string? sort = null,
-        [Description("使用 AI 语义搜索（仅 openalex 支持），适合自然语言描述")]
+        [Description("Use AI semantic search (openalex only); best for natural-language descriptions")]
         bool semantic = false,
-        [Description("结果偏移量，用于翻页")]
+        [Description("Result offset, for pagination")]
         int offset = 0)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
         {
-            return $"不支持的数据库: {database}。支持的数据库: {string.Join(", ", _services.Keys)}";
+            return $"Unsupported database: {database}. Supported: {string.Join(", ", _services.Keys)}";
         }
 
         if (semantic && !database.Equals("openalex", StringComparison.OrdinalIgnoreCase))
@@ -68,36 +68,36 @@ internal class LiteratureTools
         if (result.Articles.Count == 0)
         {
             return string.IsNullOrEmpty(result.Notice)
-                ? $"未找到与 '{query}' 相关的文献。"
-                : $"未找到与 '{query}' 相关的文献。\n注意: {result.Notice}";
+                ? $"No results found for '{query}'."
+                : $"No results found for '{query}'.\nNote: {result.Notice}";
         }
 
         var lines = new List<string>();
         if (!string.IsNullOrEmpty(result.Notice))
-            lines.Add($"注意: {result.Notice}");
-        lines.Add($"共找到 {result.TotalCount} 条结果，显示前 {result.Articles.Count} 条");
+            lines.Add($"Note: {result.Notice}");
+        lines.Add($"Found {result.TotalCount} results, showing first {result.Articles.Count}");
         lines.Add("");
 
         for (int i = 0; i < result.Articles.Count; i++)
         {
             var a = result.Articles[i];
             lines.Add($"{i + 1}. ID: {a.Pmid ?? a.Id}");
-            lines.Add($"   标题: {a.Title}");
+            lines.Add($"   Title: {a.Title}");
             if (a.Authors.Length > 0)
-                lines.Add($"   作者: {string.Join(", ", a.Authors.Take(3))}{(a.Authors.Length > 3 ? " 等" : "")}");
+                lines.Add($"   Authors: {string.Join(", ", a.Authors.Take(3))}{(a.Authors.Length > 3 ? " et al." : "")}");
             if (a.Journal is not null)
-                lines.Add($"   期刊: {a.Journal}");
+                lines.Add($"   Journal: {a.Journal}");
             if (a.PublicationDate is not null)
-                lines.Add($"   日期: {a.PublicationDate}");
+                lines.Add($"   Date: {a.PublicationDate}");
             if (a.Doi is not null)
                 lines.Add($"   DOI: {a.Doi}");
             if (a.Abstract is not null)
             {
-                // 摘要较长时截断，避免 MCP 上下文过大
+                // Truncate long abstracts to keep the MCP context small
                 var abstractPreview = a.Abstract.Length > 300
                     ? a.Abstract[..300] + "..."
                     : a.Abstract;
-                lines.Add($"   摘要: {abstractPreview}");
+                lines.Add($"   Abstract: {abstractPreview}");
             }
             lines.Add("");
         }
@@ -106,18 +106,18 @@ internal class LiteratureTools
     }
 
     [McpServerTool]
-    [Description("获取单篇学术文献的完整摘要详情")]
+    [Description("Fetch the full abstract details of a single article")]
     public async Task<string> FetchArticle(
-        [Description("数据库名称（当前支持: pubmed, europepmc, clinicaltrials, openalex）")]
+        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex)")]
         string database,
-        [Description("文献 ID（PubMed 的 PMID）")]
+        [Description("Article ID (PMID for PubMed)")]
         string id,
-        [Description("批量拉取的 PMID 列表（逗号分隔）")]
+        [Description("Comma-separated list of PMIDs for batch fetch")]
         string? pmids = null)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
         {
-            return $"不支持的数据库: {database}。支持的数据库: {string.Join(", ", _services.Keys)}";
+            return $"Unsupported database: {database}. Supported: {string.Join(", ", _services.Keys)}";
         }
 
         var allIds = new List<string>();
@@ -131,28 +131,28 @@ internal class LiteratureTools
             var article = await service.FetchArticleAsync(pid);
             if (article is null)
             {
-                results.Add($"--- 未找到: {pid} ---");
+                results.Add($"--- Not found: {pid} ---");
                 continue;
             }
 
             var lines = new List<string>
             {
                 $"--- ID: {article.Pmid ?? article.Id} ---",
-                $"标题: {article.Title}",
+                $"Title: {article.Title}",
             };
 
             if (article.Authors.Length > 0)
-                lines.Add($"作者: {string.Join(", ", article.Authors)}");
+                lines.Add($"Authors: {string.Join(", ", article.Authors)}");
             if (article.Journal is not null)
-                lines.Add($"期刊: {article.Journal}");
+                lines.Add($"Journal: {article.Journal}");
             if (article.PublicationDate is not null)
-                lines.Add($"日期: {article.PublicationDate}");
+                lines.Add($"Date: {article.PublicationDate}");
             if (article.Doi is not null)
                 lines.Add($"DOI: {article.Doi}");
             if (article.Url is not null)
                 lines.Add($"URL: {article.Url}");
             if (article.Abstract is not null)
-                lines.Add($"\n摘要:\n{article.Abstract}");
+                lines.Add($"\nAbstract:\n{article.Abstract}");
 
             results.Add(string.Join("\n", lines));
         }
