@@ -105,6 +105,16 @@ foreach ($proj in $projects) {
 # 构建平台目录结构
 if ($successCount -gt 0) {
     foreach ($dest in @($ridVersionDir, $ridLatestDir)) {
+        # 确保版本根目录存在（后续子目录在各自创建，但 LICENSE 要先落在根上）
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
+
+        # LICENSE —— MIT 要求再分发时附带版权与许可证文本。放在版本根，随整个目录打包，
+        # 确保每个平台压缩包（zip/tar.gz）都含一份。
+        $licenseSrc = Join-Path $root "LICENSE"
+        if (Test-Path $licenseSrc) {
+            Copy-Item $licenseSrc (Join-Path $dest "LICENSE") -Force
+        }
+
         # CLI
         $cliDir = Join-Path $dest "CLI"
         New-Item -ItemType Directory -Path $cliDir -Force | Out-Null
@@ -121,10 +131,14 @@ if ($successCount -gt 0) {
             Copy-Item $exePaths['GalenQ.MCP'] (Join-Path $mcpDir $mcpExeName) -Force
         }
 
-        # 遍历 SkillTemplate 下所有 skill，逐个部署
+        # 遍历 SkillTemplate 下所有 skill，逐个部署。只有含 SKILL.md 的子目录才算 skill ——
+        # SkillTemplate 下可能有共享的 ref/ 等非 skill 目录，必须跳过，否则会被误当作 skill 打包。
         $skillTemplateRoot = Join-Path $root "SkillTemplate"
         if (Test-Path $skillTemplateRoot) {
             Get-ChildItem -Directory $skillTemplateRoot | ForEach-Object {
+                # 跳过非 skill 目录（如共享的 ref/）
+                if (-not (Test-Path (Join-Path $_.FullName "SKILL.md"))) { return }
+
                 $skillName = $_.Name
                 $skillDir = Join-Path $dest $skillName
                 $skillBinDir = Join-Path $skillDir "bin"
@@ -153,13 +167,18 @@ if ($successCount -gt 0) {
             }
         }
 
-        # Unix 上加可执行权限
+        # Unix 上加可执行权限。tar.gz 打包时需要权限位已设置才能被记录下来，
+        # 所以这里必须对每个可执行二进制显式 chmod（CLI、MCP、以及各 skill 包内的 bin）。
         if (-not $rid.StartsWith('win') -and -not $IsWindows) {
-            $cliExe = Get-ChildItem -File $cliDir | Select-Object -First 1
-            if ($cliExe) { chmod +x $cliExe.FullName }
+            foreach ($exe in @(
+                (Join-Path $cliDir $cliExeName),
+                (Join-Path $mcpDir $mcpExeName)
+            )) {
+                if ($exe -and (Test-Path $exe)) { chmod +x $exe }
+            }
             Get-ChildItem -Directory $skillTemplateRoot | ForEach-Object {
-                $skillCliExe = Get-ChildItem -File (Join-Path $dest $_.Name "bin") | Select-Object -First 1
-                if ($skillCliExe) { chmod +x $skillCliExe.FullName }
+                $skillCliExe = Join-Path $dest $_.Name "bin" $cliExeName
+                if (Test-Path $skillCliExe) { chmod +x $skillCliExe }
             }
         }
     }
@@ -167,6 +186,7 @@ if ($successCount -gt 0) {
     # 显示产物结构
     Write-Host "`n  --- 产物结构 ---" -ForegroundColor DarkGray
     Write-Host "  $ridVersionDir/" -ForegroundColor DarkGray
+    Write-Host "  ├── LICENSE" -ForegroundColor DarkGray
     Write-Host "  ├── CLI/" -ForegroundColor DarkGray
     Write-Host "  │   └── GalenQ.exe" -ForegroundColor DarkGray
     Write-Host "  ├── MCP/" -ForegroundColor DarkGray
