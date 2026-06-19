@@ -1,5 +1,7 @@
 # GalenQ
 
+> **Languages:** English | [Français](README.fr.md)
+
 Biomedical and scholarly literature search tool with CLI and MCP interfaces.
 Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
 
