@@ -17,13 +17,22 @@ Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
 ## Usage
 
 ```bash
-# Search literature
+# Search literature (unqualified terms are auto-scoped to title/abstract — see Field scoping)
 galenq search pubmed "asthma treatment" --max 10
 galenq search europepmc "long covid" --max 20 --sort cited
 galenq search openalex "machine learning" --max 5
 
 # AI semantic search (openalex only, paragraph-length queries)
 galenq search openalex "how does the brain predict words during conversation" --semantic
+
+# Structured output for agents / scripting (snake_case contract, exit codes below)
+galenq search pubmed "aggression" --max 5 --json
+
+# Show what the query-rewrite pipeline actually sent
+galenq search pubmed "aggression" --explain
+
+# Legacy full-field search (no title/abstract scoping)
+galenq search pubmed "aggression" --fields all
 
 # Search clinical trials
 galenq search clinicaltrials "COVID-19 vaccine" --max 5
@@ -40,6 +49,18 @@ galenq databases
 # Search without abstracts (metadata only)
 galenq search pubmed "topic" --max 5 --no-abstract
 ```
+
+### Field scoping (L1) and exit codes
+
+Unqualified terms in a query are **automatically scoped to title+abstract** (`--fields tiab`, the default) before it reaches the database. This kills most cross-domain pollution — e.g. bare `aggression` on PubMed returns ~80% oncology papers (full-field + stemming matches "aggressive tumor"); `aggression[tiab]` returns pure psychology. Already-qualified terms (`[tiab]`, `TITLE:`, quoted phrases keep quotes), boolean operators, and bare years are never touched.
+
+| Database | Injection | Escape hatch |
+|---|---|---|
+| pubmed | `term` → `term[tiab]` | `--fields all` |
+| europepmc | `term` → `TITLE_ABS:term` | `--fields all` |
+| openalex | `search=` → `filter=title_and_abstract.search:` | `--fields all` / `--semantic` |
+
+Exit codes: **0** success · **1** usage/syntax error · **2** network or rate-limit failure · **3** no results. Notices and warnings go to stderr (and into `warnings[]` with `--json`) — they never change the exit code.
 
 ## Project Structure
 

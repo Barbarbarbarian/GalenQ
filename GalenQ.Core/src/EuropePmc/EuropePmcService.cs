@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GalenQ.Core.Literature;
+using GalenQ.Core.Transformation;
 
 namespace GalenQ.Core.EuropePmc;
 
@@ -23,9 +24,13 @@ public class EuropePmcService : ILiteratureService
 
     public async Task<SearchResult> SearchAsync(SearchRequest request)
     {
+        // L1: scope unqualified terms to title/abstract (TITLE_ABS:) before the query reaches
+        // Europe PMC — full-field search matches body text and is a pollution vector.
+        var rewritten = QueryTransformer.ForEuropePmc(request.Query, request.Fields);
+
         var queryParams = new Dictionary<string, string>
         {
-            ["query"] = request.Query,
+            ["query"] = rewritten,
             ["format"] = "json",
             ["resultType"] = "core",
             ["pageSize"] = request.MaxResults.ToString(),
@@ -53,7 +58,8 @@ public class EuropePmcService : ILiteratureService
 
         var url = UrlBuilder.Build(BaseUrl, queryParams);
         var json = await _http.GetStringAsync(url);
-        return ParseSearchResponse(json, request, notice);
+        return ParseSearchResponse(json, request, notice,
+            rewritten == request.Query ? null : rewritten);
     }
 
     public async Task<Article?> FetchArticleAsync(string id)
@@ -68,12 +74,12 @@ public class EuropePmcService : ILiteratureService
 
         var url = UrlBuilder.Build(BaseUrl, queryParams);
         var json = await _http.GetStringAsync(url);
-        var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id }, null);
+        var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id }, null, null);
 
         return result.Articles.Count > 0 ? result.Articles[0] : null;
     }
 
-    private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice)
+    private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice, string? rewrittenQuery)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -100,6 +106,7 @@ public class EuropePmcService : ILiteratureService
             Query = request.Query,
             Database = "europepmc",
             Notice = notice,
+            RewrittenQuery = rewrittenQuery,
         };
     }
 

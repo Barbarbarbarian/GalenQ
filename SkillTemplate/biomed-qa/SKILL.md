@@ -24,7 +24,7 @@ read_when:
 > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > - `openalex` → OpenAlex API（OurResearch）
-> 结果即官方原始数据。少量增强以避免误导：openalex 会把 query 里的年份转成硬过滤、在摘要里附上引用计数（含近 3 年），并提供 `--sort cited_recent` 区分"近期高影响"与"历史经典"。
+> 结果即官方原始数据。少量增强以避免误导：未加字段限定的词自动限定到标题+摘要（`--fields tiab` 默认，`--fields all` 退回全字段；openalex 同样把年份转硬过滤、附引用计数、提供 `--sort cited_recent`）。`--explain` 查看改写，`--json` 结构化输出。
 
 ## 工作流
 

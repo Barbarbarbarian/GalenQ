@@ -85,16 +85,51 @@ public class OpenAlexService : ILiteratureService
             : request.MaxResults;
         var canRerank = isRecentMode && fetchCount > request.MaxResults;
 
+        // L1 field scoping: `search=` is full-text (title+abstract+fulltext where indexed), a
+        // pollution vector. Field scopes route through a structured filter clause instead.
+        // Semantic search has no field-scoped equivalent — it keeps search.semantic untouched.
+        var searchFilterField = request.Fields switch
+        {
+            FieldScope.TitleAbstract => "title_and_abstract.search",
+            FieldScope.Title => "title.search",
+            FieldScope.Abstract => "abstract.search",
+            _ => null,
+        };
+        var useFieldFilter = searchFilterField is not null && !request.Semantic;
+
         var searchParam = request.Semantic ? "search.semantic" : "search";
         var page = request.Offset > 0 ? (request.Offset / request.MaxResults) + 1 : 1;
-        var url = $"{BaseUrl}/works?" +
+        string url;
+        string? rewrittenQuery = null;
+
+        if (useFieldFilter)
+        {
+            // Filter values are comma/pipe-delimited; a literal , or | in the query would
+            // corrupt clause parsing. They carry no meaning in a keyword query — space them out.
+            var sanitized = cleanQuery.Replace(',', ' ').Replace('|', ' ');
+            var clauses = new List<string> { $"{searchFilterField}:{sanitized}" };
+            if (effectiveYearFilter is not null)
+                clauses.Add($"publication_year:{effectiveYearFilter}");
+            url = $"{BaseUrl}/works?" +
+                  $"filter={Uri.EscapeDataString(string.Join(",", clauses))}" +
+                  $"&per_page={fetchCount}" +
+                  $"&page={page}" +
+                  $"&select={SelectFields}";
+            rewrittenQuery = $"{searchFilterField}:{sanitized}";
+        }
+        else
+        {
+            url = $"{BaseUrl}/works?" +
                   $"{searchParam}={Uri.EscapeDataString(cleanQuery)}" +
                   $"&per_page={fetchCount}" +
                   $"&page={page}" +
                   $"&select={SelectFields}";
+            if (effectiveYearFilter is not null)
+                url += "&filter=" + Uri.EscapeDataString($"publication_year:{effectiveYearFilter}");
+            if (cleanQuery != request.Query)
+                rewrittenQuery = cleanQuery;
+        }
 
-        if (effectiveYearFilter is not null)
-            url += "&filter=" + Uri.EscapeDataString($"publication_year:{effectiveYearFilter}");
         if (sortParam is not null)
             url += "&sort=" + Uri.EscapeDataString(sortParam);
 
@@ -119,7 +154,7 @@ public class OpenAlexService : ILiteratureService
         }
 
         var json = await _http.GetStringAsync(url);
-        var result = ParseSearchResponse(json, request, notice, isRecentMode, now);
+        var result = ParseSearchResponse(json, request, notice, isRecentMode, now, rewrittenQuery);
 
         // Phase 2: client-side rerank by cited_by_count, then trim to the requested count.
         if (canRerank)
@@ -135,6 +170,7 @@ public class OpenAlexService : ILiteratureService
                 Query = result.Query,
                 Database = result.Database,
                 Notice = result.Notice,
+                RewrittenQuery = result.RewrittenQuery,
             };
         }
 
@@ -213,7 +249,7 @@ public class OpenAlexService : ILiteratureService
         }
     }
 
-    private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice, bool recentMode, int currentYear)
+    private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice, bool recentMode, int currentYear, string? rewrittenQuery = null)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -239,6 +275,7 @@ public class OpenAlexService : ILiteratureService
             Query = request.Query,
             Database = "openalex",
             Notice = notice,
+            RewrittenQuery = rewrittenQuery,
         };
     }
 

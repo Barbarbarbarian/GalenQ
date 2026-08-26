@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
 
 namespace GalenQ.Tests.Literature;
@@ -185,6 +186,66 @@ public class PubMedServiceTests
         Assert.DoesNotContain("sort=cited", capturedUrl);
         Assert.NotNull(result.Notice);
         Assert.Contains("no 'cited' sort", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // --- L1 field scoping ---
+
+    [Fact]
+    public async Task SearchAsync_FieldScopeTiab_RewritesTermAndReportsIt()
+    {
+        var json = """
+        {
+            "esearchresult": {
+                "count": "0",
+                "idlist": []
+            }
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, " ", url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "aggression AND \"violent offenders\"",
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("term=aggression%5Btiab%5D", capturedUrl); // %5B%5D == [ ]
+        Assert.Equal("aggression[tiab] AND \"violent offenders\"[tiab]", result.RewrittenQuery);
+    }
+
+    [Fact]
+    public async Task SearchAsync_FieldScopeAll_KeepsLegacyTerm()
+    {
+        var json = """
+        {
+            "esearchresult": {
+                "count": "0",
+                "idlist": []
+            }
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, " ", url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "aggression",
+            Fields = FieldScope.All,
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("term=aggression&", capturedUrl);
+        Assert.Null(result.RewrittenQuery);
     }
 
     [Fact]

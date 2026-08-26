@@ -4,6 +4,10 @@ Basic: `bin/GalenQ search openalex "<query>"`
 
 OpenAlex indexes 250M+ scholarly works. Search covers titles, abstracts, and full text.
 
+## Automatic field scoping (default)
+
+By default the query routes through `filter=title_and_abstract.search:<query>` instead of the full-text `search=` param — structured filtering, less cross-domain noise. `--fields all` restores the legacy `search=` param; `--semantic` (AI search) has no field-scoped equivalent and always uses `search.semantic`. `--explain` shows the rewrite.
+
 ## Boolean & Fields
 
 The basic `search` parameter does NOT support `AND`/`OR`/`NOT` or field qualifiers.

@@ -8,4 +8,7 @@ public class SearchRequest
     public int Offset { get; init; }
     public string? Sort { get; init; }
     public bool Semantic { get; init; }
+
+    /// <summary>Field scoping for unqualified terms (L1 rewrite). Null/All = legacy full-field behavior.</summary>
+    public FieldScope Fields { get; init; }
 }

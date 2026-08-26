@@ -1,5 +1,7 @@
 using System.CommandLine;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
 using GalenQ.Core.EuropePmc;
@@ -20,6 +22,10 @@ var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abs
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
 var showScoreOpt = new Option<bool>("--show-score") { Description = "openalex only — print a per-result citation line (total + last 3y). No effect on pubmed/europepmc/clinicaltrials (those APIs don't return citation counts)." };
+var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ => "tiab", Description = "Field scope for unqualified terms (L1 rewrite): tiab (default, title+abstract — kills most cross-domain pollution) | title | abstract | all (legacy full-field escape hatch). Already-qualified terms ([tiab], TITLE:, ...) are never touched." };
+var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts." };
+var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
+var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
@@ -28,6 +34,17 @@ searchCmd.Options.Add(briefOpt);
 searchCmd.Options.Add(semanticOpt);
 searchCmd.Options.Add(offsetOpt);
 searchCmd.Options.Add(showScoreOpt);
+searchCmd.Options.Add(fieldsOpt);
+searchCmd.Options.Add(jsonOpt);
+searchCmd.Options.Add(explainOpt);
+searchCmd.Options.Add(verboseOpt);
+
+// Semantic exit codes: 0=success 1=syntax/usage 2=network/rate-limit 3=no results.
+const int ExitOk = 0;
+const int ExitUsage = 1;
+const int ExitNetwork = 2;
+const int ExitNoResults = 3;
+
 searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(dbArg)!;
@@ -38,61 +55,154 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var semantic = parseResult.GetValue(semanticOpt);
     var offset = parseResult.GetValue(offsetOpt);
     var showScore = parseResult.GetValue(showScoreOpt);
+    var fieldsRaw = parseResult.GetValue(fieldsOpt);
+    var json = parseResult.GetValue(jsonOpt);
+    var explain = parseResult.GetValue(explainOpt);
+    var verbose = parseResult.GetValue(verboseOpt);
+
+    var warnings = new List<string>();
+
+    FieldScope? fields = fieldsRaw?.ToLowerInvariant() switch
+    {
+        "all" => FieldScope.All,
+        "tiab" or "title_abstract" => FieldScope.TitleAbstract,
+        "title" => FieldScope.Title,
+        "abstract" => FieldScope.Abstract,
+        _ => null,
+    };
+    if (fields is null)
+    {
+        Console.Error.WriteLine($"Invalid --fields value '{fieldsRaw}'. Expected: all | tiab | title | abstract.");
+        return ExitUsage;
+    }
 
     var service = CreateService(db);
     if (service is null)
     {
         Console.Error.WriteLine($"Unsupported database: {db}");
-        return;
+        return ExitUsage;
     }
 
     if (semantic && db != "openalex")
-    {
-        Console.Error.WriteLine($"Warning: --semantic is only supported by openalex, ignoring for '{db}'.");
-    }
-
+        warnings.Add($"--semantic is only supported by openalex, ignoring for '{db}'.");
     if (showScore && db != "openalex")
-    {
-        Console.Error.WriteLine($"Warning: --show-score currently surfaces signal only for openalex, continuing for '{db}'.");
-    }
+        warnings.Add($"--show-score currently surfaces signal only for openalex, continuing for '{db}'.");
+    if (fields != FieldScope.All && db == "clinicaltrials")
+        warnings.Add("--fields has no effect on clinicaltrials (keyword API), ignored.");
+    if (semantic && fields != FieldScope.All)
+        warnings.Add("--semantic bypasses field scoping (no field-scoped semantic endpoint); query sent as-is.");
 
     // Clamp/validate pagination inputs. Negative offset would produce a malformed request
     // (e.g. NCBI retstart=-5); a non-positive max would divide-by-zero in OpenAlex's page math
     // or yield empty pages everywhere.
     if (offset < 0)
     {
-        Console.Error.WriteLine($"Warning: --offset {offset} is negative, treating as 0.");
+        warnings.Add($"--offset {offset} is negative, treating as 0.");
         offset = 0;
     }
     if (max <= 0)
     {
-        Console.Error.WriteLine($"Warning: --max {max} must be positive, using default 20.");
+        warnings.Add($"--max {max} must be positive, using default 20.");
         max = 20;
     }
 
-    var result = await service.SearchAsync(new SearchRequest
-    {
-        Database = db,
-        Query = query,
-        MaxResults = max,
-        Offset = offset,
-        Sort = sort,
-        Semantic = semantic,
-    });
+    foreach (var w in warnings)
+        Console.Error.WriteLine($"Warning: {w}");
 
-    if (result.TotalCount == 0)
+    SearchResult result;
+    try
     {
-        Console.Error.WriteLine("No results found.");
-        Console.Error.WriteLine(SuggestQueryRewrite(query, db));
-        return;
+        result = await service.SearchAsync(new SearchRequest
+        {
+            Database = db,
+            Query = query,
+            MaxResults = max,
+            Offset = offset,
+            Sort = sort,
+            Semantic = semantic,
+            Fields = fields.Value,
+        });
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        Console.Error.WriteLine($"{db} request failed ({ex.GetType().Name}: {ex.Message}). Check network or rate limits; retry or switch database.");
+        if (verbose)
+            Console.Error.WriteLine(ex);
+        return ExitNetwork;
     }
 
     // Service-level notice (e.g. "sorted by recent citations — not classics").
     if (result.Notice is not null)
-        Console.Error.WriteLine($"Note: {result.Notice}");
+        warnings.Add(result.Notice);
 
     // Cognition hint for pub_date: "most recent" is by indexing time, not importance. This is
     // the single most common way an outsider misreads GalenQ output.
+    if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
+        warnings.Add("sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
+
+    if (explain)
+    {
+        Console.Error.WriteLine($"Query rewrite (L1):");
+        Console.Error.WriteLine($"  original: {query}");
+        Console.Error.WriteLine($"  sent    : {result.RewrittenQuery ?? query}");
+        Console.Error.WriteLine($"  fields  : {fieldsRaw}");
+    }
+
+    if (result.TotalCount == 0)
+    {
+        var tips = SuggestQueryRewrite(query, db);
+        if (json)
+        {
+            warnings.Add("No results found.");
+            warnings.Add(tips);
+            Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
+            {
+                Db = db,
+                Query = query,
+                RewrittenQuery = result.RewrittenQuery,
+                Total = 0,
+                Results = [],
+                Warnings = warnings,
+            }, CliJsonContext.Default.JsonSearchOutput));
+        }
+        else
+        {
+            Console.Error.WriteLine("No results found.");
+            Console.Error.WriteLine(tips);
+        }
+        return ExitNoResults;
+    }
+
+    if (json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
+        {
+            Db = db,
+            Query = query,
+            RewrittenQuery = result.RewrittenQuery,
+            Total = result.TotalCount,
+            Results = result.Articles.Select(a => new JsonArticle
+            {
+                Id = a.Id,
+                Pmid = a.Pmid,
+                Doi = a.Doi,
+                Title = a.Title,
+                Journal = a.Journal,
+                Date = a.PublicationDate,
+                Authors = a.Authors.ToList(),
+                CitedByCount = a.CitedByCount,
+                CitedByCountRecent = a.CitedByCountRecent,
+                Url = a.Url,
+                Abstract = brief ? null : a.Abstract,
+                Flags = [],
+            }).ToList(),
+            Warnings = warnings,
+        }, CliJsonContext.Default.JsonSearchOutput));
+        return ExitOk;
+    }
+
+    if (result.Notice is not null)
+        Console.Error.WriteLine($"Note: {result.Notice}");
     if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
         Console.Error.WriteLine("Note: sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
 
@@ -125,6 +235,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
                 : "\n(No abstract available)");
         Console.WriteLine();
     }
+    return ExitOk;
 });
 rootCmd.Subcommands.Add(searchCmd);
 
@@ -146,7 +257,7 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (service is null)
     {
         Console.Error.WriteLine($"Unsupported database: {db}");
-        return;
+        return 1;
     }
 
     // Collect all IDs: from argument + from --pmids option
@@ -159,7 +270,7 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (allIds.Count == 0)
     {
         Console.Error.WriteLine("No ID provided. Use <id> argument or --pmids option.");
-        return;
+        return 1;
     }
 
     foreach (var pid in allIds)
@@ -185,6 +296,7 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Console.WriteLine($"\nAbstract:\n{article.Abstract}");
         Console.WriteLine();
     }
+    return 0;
 });
 rootCmd.Subcommands.Add(fetchCmd);
 
@@ -253,3 +365,37 @@ catch (Exception ex)
     Console.Error.WriteLine($"Error: {ex.Message}");
     return 1;
 }
+
+// --- --json payload types (AOT-safe via source generator; explicit snake_case contract) ---
+
+public sealed class JsonSearchOutput
+{
+    [JsonPropertyName("db")] public string Db { get; init; } = "";
+    [JsonPropertyName("query")] public string Query { get; init; } = "";
+    [JsonPropertyName("rewritten_query")] public string? RewrittenQuery { get; init; }
+    [JsonPropertyName("total")] public int Total { get; init; }
+    [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
+    [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
+}
+
+public sealed class JsonArticle
+{
+    [JsonPropertyName("id")] public string? Id { get; init; }
+    [JsonPropertyName("pmid")] public string? Pmid { get; init; }
+    [JsonPropertyName("doi")] public string? Doi { get; init; }
+    [JsonPropertyName("title")] public string? Title { get; init; }
+    [JsonPropertyName("journal")] public string? Journal { get; init; }
+    [JsonPropertyName("date")] public string? Date { get; init; }
+    [JsonPropertyName("authors")] public List<string> Authors { get; init; } = [];
+    [JsonPropertyName("cited_by_count")] public int? CitedByCount { get; init; }
+    [JsonPropertyName("cited_by_count_recent")] public int? CitedByCountRecent { get; init; }
+    [JsonPropertyName("url")] public string? Url { get; init; }
+    [JsonPropertyName("abstract")] public string? Abstract { get; init; }
+
+    /// <summary>Reserved for future per-result flags (L2 domain-drift etc.); always empty now.</summary>
+    [JsonPropertyName("flags")] public List<string> Flags { get; init; } = [];
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(JsonSearchOutput))]
+internal partial class CliJsonContext : JsonSerializerContext { }

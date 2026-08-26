@@ -2,6 +2,10 @@
 
 Basic: `bin/GalenQ search pubmed "<query>"`
 
+## Automatic field scoping (default)
+
+Unqualified terms are auto-tagged `[tiab]` (title+abstract) before the query is sent — this eliminates most cross-domain pollution (bare `aggression` returns oncology via full-field stemming; `aggression[tiab]` returns psychology). Already-qualified terms (`[ti]`, `[mh]`, `"a b"[tiab]`), boolean operators, and bare years pass through untouched. Use `--fields all` to disable scoping and send the query verbatim; `--explain` shows the rewrite.
+
 ## Boolean Operators (must be uppercase)
 
 | Operator | Example |

@@ -2,6 +2,10 @@
 
 Basic: `bin/GalenQ search europepmc "<query>"`
 
+## Automatic field scoping (default)
+
+Unqualified terms are auto-prefixed `TITLE_ABS:` (title+abstract) before the query is sent, cutting pollution from full-text/body matches. Already-qualified terms (`TITLE:`, `AUTH:`, qualified groups like `TITLE:(gene therapy)`), boolean operators, and bare years pass through untouched. Use `--fields all` to disable; `--explain` shows the rewrite.
+
 ## Boolean Operators
 
 Same as PubMed: `AND`, `OR`, `NOT`, `( )`. Must be uppercase. Space between terms works as implicit `AND`.

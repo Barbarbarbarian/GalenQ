@@ -1,4 +1,5 @@
 using System.Net;
+using GalenQ.Core.Literature;
 using GalenQ.Core.OpenAlex;
 
 namespace GalenQ.Tests.Literature;
@@ -485,6 +486,128 @@ public class OpenAlexServiceTests
             Assert.Equal(95, article.CitedByCountRecent);
             Assert.Contains("last 3y: 95", article.Abstract);
         }
+    }
+
+    // --- L1 field scoping: search routes through a structured filter clause ---
+
+    [Fact]
+    public async Task SearchAsync_FieldScopeTiab_UsesSearchFilterClause()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "hilltop youth",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.NotNull(capturedUrl);
+        // Structured filter clause instead of the full-text search param.
+        Assert.Contains("filter=title_and_abstract.search%3Ahilltop%20youth", capturedUrl);
+        Assert.DoesNotContain("search=", capturedUrl);
+        Assert.Equal("title_and_abstract.search:hilltop youth", result.RewrittenQuery);
+    }
+
+    [Fact]
+    public async Task SearchAsync_FieldScopeTiab_MergesWithYearFilter()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "evolution 2020-2022",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.NotNull(capturedUrl);
+        // Both clauses in ONE filter param, comma-joined (OpenAlex AND semantics).
+        Assert.Contains("filter=title_and_abstract.search%3Aevolution%2Cpublication_year%3A2020%7C2021%7C2022", capturedUrl);
+    }
+
+    [Fact]
+    public async Task SearchAsync_FieldScopeTiab_SanitizesFilterDelimiters()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "covid, vaccine|booster",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.NotNull(capturedUrl);
+        // Literal , and | would corrupt filter clause parsing — they are spaced out instead.
+        Assert.DoesNotContain("covid%2C%20vaccine", capturedUrl);
+        Assert.Contains("filter=title_and_abstract.search%3Acovid%20%20vaccine%20booster", capturedUrl);
+    }
+
+    [Fact]
+    public async Task SearchAsync_FieldScopeAll_KeepsLegacySearchParam()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "machine learning",
+            MaxResults = 5,
+            Fields = FieldScope.All,
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("search=machine%20learning", capturedUrl);
+        Assert.Null(result.RewrittenQuery);
+    }
+
+    [Fact]
+    public async Task SearchAsync_SemanticBypassesFieldScoping()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "how does the brain predict words",
+            MaxResults = 5,
+            Semantic = true,
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.NotNull(capturedUrl);
+        // No field-scoped semantic endpoint exists — the query goes to search.semantic untouched.
+        Assert.Contains("search.semantic=", capturedUrl);
+        Assert.DoesNotContain("title_and_abstract.search", capturedUrl);
     }
 
     private class CapturingHandler : HttpMessageHandler

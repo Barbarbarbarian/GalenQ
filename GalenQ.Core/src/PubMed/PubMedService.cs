@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
 using GalenQ.Core.Literature;
+using GalenQ.Core.Transformation;
 
 namespace GalenQ.Core.PubMed;
 
@@ -38,10 +39,14 @@ public class PubMedService : ILiteratureService
 
     public async Task<SearchResult> SearchAsync(SearchRequest request)
     {
+        // L1: scope unqualified terms to title/abstract before the term reaches NCBI —
+        // full-field + stemming is the main source of cross-domain pollution.
+        var rewritten = QueryTransformer.ForPubMed(request.Query, request.Fields);
+
         var queryParams = new Dictionary<string, string>
         {
             ["db"] = "pubmed",
-            ["term"] = request.Query,
+            ["term"] = rewritten,
             ["retmode"] = "json",
             ["retmax"] = request.MaxResults.ToString(),
             ["retstart"] = request.Offset.ToString(),
@@ -77,6 +82,7 @@ public class PubMedService : ILiteratureService
                 Query = request.Query,
                 Database = "pubmed",
                 Notice = notice,
+                RewrittenQuery = rewritten == request.Query ? null : rewritten,
             };
         }
 
@@ -91,6 +97,7 @@ public class PubMedService : ILiteratureService
             Query = request.Query,
             Database = "pubmed",
             Notice = notice,
+            RewrittenQuery = rewritten == request.Query ? null : rewritten,
         };
     }
 
