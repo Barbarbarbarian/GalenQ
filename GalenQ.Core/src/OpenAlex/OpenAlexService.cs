@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.Literature;
+using GalenQ.Core.Transformation;
 
 namespace GalenQ.Core.OpenAlex;
 
@@ -155,6 +156,30 @@ public class OpenAlexService : ILiteratureService
 
         var json = await _http.GetStringAsync(url);
         var result = ParseSearchResponse(json, request, notice, isRecentMode, now, rewrittenQuery);
+
+        // Journal exclusion: OpenAlex has no reliable multi-journal server-side negation, so we
+        // filter client-side. This runs BEFORE the rerank trim so an excluded slot is backfilled
+        // from the pool rather than leaving a hole; in regular mode the page may simply be shorter.
+        if (request.ExcludedJournals.Count > 0)
+        {
+            var excluded = JournalExclusion.NormalizeAll(request.ExcludedJournals);
+            var filtered = result.Articles
+                .Where(a => !JournalExclusion.IsExcluded(a.Journal, excluded))
+                .ToList();
+            var dropped = result.Articles.Count - filtered.Count;
+            var exclusionNote = dropped > 0
+                ? $"Excluded {dropped} result(s) from: {string.Join(", ", request.ExcludedJournals)}."
+                : $"Excluded journals matched 0 results (check spelling?): {string.Join(", ", request.ExcludedJournals)}.";
+            result = new SearchResult
+            {
+                TotalCount = result.TotalCount,
+                Articles = filtered,
+                Query = result.Query,
+                Database = result.Database,
+                Notice = result.Notice is null ? exclusionNote : $"{result.Notice} {exclusionNote}",
+                RewrittenQuery = result.RewrittenQuery,
+            };
+        }
 
         // Phase 2: client-side rerank by cited_by_count, then trim to the requested count.
         if (canRerank)

@@ -34,6 +34,9 @@ galenq search pubmed "aggression" --explain
 # Legacy full-field search (no title/abstract scoping)
 galenq search pubmed "aggression" --fields all
 
+# Exclude journals you saw were junk last round (user-driven negative feedback)
+galenq search pubmed "bioinformatics" --exclude-journal "Gut microbes,Autoimmunity"
+
 # Search clinical trials
 galenq search clinicaltrials "COVID-19 vaccine" --max 5
 
@@ -61,6 +64,14 @@ Unqualified terms in a query are **automatically scoped to title+abstract** (`--
 | openalex | `search=` → `filter=title_and_abstract.search:` | `--fields all` / `--semantic` |
 
 Exit codes: **0** success · **1** usage/syntax error · **2** network or rate-limit failure · **3** no results. Notices and warnings go to stderr (and into `warnings[]` with `--json`) — they never change the exit code.
+
+### Journal exclusion (`--exclude-journal`)
+
+GalenQ ships **no** built-in journal blacklist — quality judgments are yours to make. Instead, `--exclude-journal "A,B"` excludes journals you saw were junk in a previous round. This closes the agent loop: `--json` → read `journal` per result → decide what's junk → re-search with `--exclude-journal`.
+
+- **pubmed / europepmc** exclude server-side (`NOT "X"[Journal]` / `NOT JOURNAL:"X"`). PubMed matches the **full NLM journal title** — pass the name exactly as shown in GalenQ output (a colloquial short name silently matches nothing; GalenQ detects this and prints an "Exclusion no-op" note).
+- **openalex** filters client-side (normalized exact match) and reports `Excluded N result(s) from: ...`. With `--sort cited_recent` the exclusion runs on the over-fetched pool before trimming, so slots are backfilled rather than lost.
+- **clinicaltrials** has no journals — the flag is ignored with a warning.
 
 ## Project Structure
 

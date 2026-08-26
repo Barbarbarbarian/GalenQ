@@ -6,6 +6,10 @@ Basic: `bin/GalenQ search europepmc "<query>"`
 
 Unqualified terms are auto-prefixed `TITLE_ABS:` (title+abstract) before the query is sent, cutting pollution from full-text/body matches. Already-qualified terms (`TITLE:`, `AUTH:`, qualified groups like `TITLE:(gene therapy)`), boolean operators, and bare years pass through untouched. Use `--fields all` to disable; `--explain` shows the rewrite.
 
+## Journal exclusion
+
+`--exclude-journal "A,B"` appends `NOT (JOURNAL:"A" OR JOURNAL:"B")` server-side. Pass journal titles as shown in output; if a name still appears, GalenQ prints an "Exclusion no-op" note.
+
 ## Boolean Operators
 
 Same as PubMed: `AND`, `OR`, `NOT`, `( )`. Must be uppercase. Space between terms works as implicit `AND`.

@@ -28,6 +28,10 @@ public class EuropePmcService : ILiteratureService
         // Europe PMC — full-field search matches body text and is a pollution vector.
         var rewritten = QueryTransformer.ForEuropePmc(request.Query, request.Fields);
 
+        // Journal exclusion: server-side NOT clause (verified live: NOT JOURNAL:"X").
+        if (request.ExcludedJournals.Count > 0)
+            rewritten = $"({rewritten}) {JournalExclusion.BuildEuropePmcClause(request.ExcludedJournals)}";
+
         var queryParams = new Dictionary<string, string>
         {
             ["query"] = rewritten,
@@ -58,8 +62,30 @@ public class EuropePmcService : ILiteratureService
 
         var url = UrlBuilder.Build(BaseUrl, queryParams);
         var json = await _http.GetStringAsync(url);
-        return ParseSearchResponse(json, request, notice,
+        var result = ParseSearchResponse(json, request, notice,
             rewritten == request.Query ? null : rewritten);
+
+        // Exclusion no-op diagnostic: same rationale as PubMed — JOURNAL: needs the exact
+        // journal title; a short colloquial name silently excludes nothing.
+        if (request.ExcludedJournals.Count > 0 && result.Articles.Count > 0)
+        {
+            var stillPresent = JournalExclusion.FindStillPresent(result.Articles, request.ExcludedJournals).ToList();
+            if (stillPresent.Count > 0)
+            {
+                var diag = $"Exclusion no-op for: {string.Join(", ", stillPresent)} — pass the journal title exactly as shown in the output.";
+                result = new SearchResult
+                {
+                    TotalCount = result.TotalCount,
+                    Articles = result.Articles,
+                    Query = result.Query,
+                    Database = result.Database,
+                    Notice = result.Notice is null ? diag : $"{result.Notice} {diag}",
+                    RewrittenQuery = result.RewrittenQuery,
+                };
+            }
+        }
+
+        return result;
     }
 
     public async Task<Article?> FetchArticleAsync(string id)

@@ -1,5 +1,6 @@
 using System.Net;
 using GalenQ.Core.EuropePmc;
+using GalenQ.Core.Literature;
 
 namespace GalenQ.Tests.Literature;
 
@@ -237,6 +238,33 @@ public class EuropePmcServiceTests
         Assert.Contains("pub_date", service.SupportedSorts);
         Assert.Contains("cited", service.SupportedSorts);
         Assert.DoesNotContain("cited_recent", service.SupportedSorts);
+    }
+
+    // --- Journal exclusion (user-driven negative feedback) ---
+
+    [Fact]
+    public async Task SearchAsync_ExcludedJournals_AppendsNotClause()
+    {
+        var json = """{ "hitCount": 0, "resultList": { "result": [] } }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "bioinformatics",
+            Fields = FieldScope.TitleAbstract,
+            ExcludedJournals = ["Gut microbes", "Frontiers in microbiology"],
+        });
+
+        Assert.NotNull(capturedUrl);
+        // Server-side NOT clause, parenthesized base query, JOURNAL:"..." qualifiers.
+        Assert.Contains("%29%20NOT%20%28JOURNAL%3A%22Gut%20microbes%22%20OR%20JOURNAL%3A%22Frontiers%20in%20microbiology%22%29", capturedUrl);
+        Assert.NotNull(result.RewrittenQuery);
+        Assert.Contains("NOT (JOURNAL:\"Gut microbes\" OR JOURNAL:\"Frontiers in microbiology\")", result.RewrittenQuery);
     }
 
     private class MockHttpHandler : HttpMessageHandler

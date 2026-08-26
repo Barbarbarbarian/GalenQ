@@ -23,6 +23,7 @@ var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semanti
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
 var showScoreOpt = new Option<bool>("--show-score") { Description = "openalex only — print a per-result citation line (total + last 3y). No effect on pubmed/europepmc/clinicaltrials (those APIs don't return citation counts)." };
 var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ => "tiab", Description = "Field scope for unqualified terms (L1 rewrite): tiab (default, title+abstract — kills most cross-domain pollution) | title | abstract | all (legacy full-field escape hatch). Already-qualified terms ([tiab], TITLE:, ...) are never touched." };
+var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Comma-separated journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
 var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts." };
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
@@ -35,6 +36,7 @@ searchCmd.Options.Add(semanticOpt);
 searchCmd.Options.Add(offsetOpt);
 searchCmd.Options.Add(showScoreOpt);
 searchCmd.Options.Add(fieldsOpt);
+searchCmd.Options.Add(excludeJournalOpt);
 searchCmd.Options.Add(jsonOpt);
 searchCmd.Options.Add(explainOpt);
 searchCmd.Options.Add(verboseOpt);
@@ -56,6 +58,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var offset = parseResult.GetValue(offsetOpt);
     var showScore = parseResult.GetValue(showScoreOpt);
     var fieldsRaw = parseResult.GetValue(fieldsOpt);
+    var excludeJournalRaw = parseResult.GetValue(excludeJournalOpt);
     var json = parseResult.GetValue(jsonOpt);
     var explain = parseResult.GetValue(explainOpt);
     var verbose = parseResult.GetValue(verboseOpt);
@@ -74,6 +77,16 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     {
         Console.Error.WriteLine($"Invalid --fields value '{fieldsRaw}'. Expected: all | tiab | title | abstract.");
         return ExitUsage;
+    }
+
+    var excludedJournals = (excludeJournalRaw ?? "")
+        .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .ToList();
+
+    if (excludedJournals.Count > 0 && db == "clinicaltrials")
+    {
+        warnings.Add("--exclude-journal has no effect on clinicaltrials (trials have no journals), ignored.");
+        excludedJournals.Clear();
     }
 
     var service = CreateService(db);
@@ -121,6 +134,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Sort = sort,
             Semantic = semantic,
             Fields = fields.Value,
+            ExcludedJournals = excludedJournals,
         });
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

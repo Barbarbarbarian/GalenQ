@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using System.Xml.Linq;
 using GalenQ.Core.Literature;
 using GalenQ.Core.Transformation;
-
 namespace GalenQ.Core.PubMed;
 
 public class PubMedService : ILiteratureService
@@ -42,6 +41,10 @@ public class PubMedService : ILiteratureService
         // L1: scope unqualified terms to title/abstract before the term reaches NCBI —
         // full-field + stemming is the main source of cross-domain pollution.
         var rewritten = QueryTransformer.ForPubMed(request.Query, request.Fields);
+
+        // Journal exclusion: server-side NOT clause (verified: NOT "X"[Journal] works on esearch).
+        if (request.ExcludedJournals.Count > 0)
+            rewritten = $"({rewritten}) {JournalExclusion.BuildPubMedClause(request.ExcludedJournals)}";
 
         var queryParams = new Dictionary<string, string>
         {
@@ -89,6 +92,19 @@ public class PubMedService : ILiteratureService
         var ids = response.ESearchResult.IdList;
         var totalCount = response.ESearchResult.Count;
         var articles = await FetchArticlesAsync(ids);
+
+        // Exclusion no-op diagnostic: PubMed [Journal] matches the full NLM title, so a
+        // colloquial short name excludes nothing. If a returned article still carries the
+        // name, tell the user to pass the journal name exactly as shown in our output.
+        if (request.ExcludedJournals.Count > 0 && articles.Count > 0)
+        {
+            var stillPresent = JournalExclusion.FindStillPresent(articles, request.ExcludedJournals).ToList();
+            if (stillPresent.Count > 0)
+            {
+                var diag = $"Exclusion no-op for: {string.Join(", ", stillPresent)} — PubMed needs the exact journal title as shown in the output.";
+                notice = notice is null ? diag : $"{notice} {diag}";
+            }
+        }
 
         return new SearchResult
         {

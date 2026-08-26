@@ -488,6 +488,97 @@ public class OpenAlexServiceTests
         }
     }
 
+    // --- Journal exclusion: client-side filter, backfilled from the rerank pool ---
+
+    [Fact]
+    public async Task SearchAsync_ExcludedJournals_FiltersClientSideAndNotices()
+    {
+        // Journal casing differs between the exclusion list and results — matching is normalized.
+        var json = """
+        {
+            "meta": { "count": 3 },
+            "results": [
+                { "id": "https://openalex.org/W1", "title": "keep1", "publication_date": "2025-01-01", "cited_by_count": 10, "primary_location": { "source": { "display_name": "Nature" } }, "authorships": [] },
+                { "id": "https://openalex.org/W2", "title": "junk",  "publication_date": "2025-02-01", "cited_by_count": 20, "primary_location": { "source": { "display_name": "gut  microbes" } }, "authorships": [] },
+                { "id": "https://openalex.org/W3", "title": "keep2", "publication_date": "2025-03-01", "cited_by_count": 5,  "primary_location": { "source": { "display_name": "Science" } }, "authorships": [] }
+            ]
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 3,
+            ExcludedJournals = ["Gut Microbes"],
+        });
+
+        Assert.Equal(2, result.Articles.Count);
+        Assert.All(result.Articles, a => Assert.NotEqual("gut  microbes", a.Journal));
+        Assert.NotNull(result.Notice);
+        Assert.Contains("Excluded 1 result", result.Notice);
+        Assert.Contains("Gut Microbes", result.Notice);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ExcludedJournals_BackfillFromRerankPool()
+    {
+        // cited_recent: the highest-cited paper sits in the excluded journal. The pool is
+        // filtered BEFORE the rerank trim, so the slot is backfilled — still MaxResults papers.
+        var results = new List<string>();
+        for (var i = 0; i < 6; i++)
+        {
+            var cited = 900 - i * 100; // W1=900 (junk journal), W2=800, W3=700, ...
+            var journal = i == 0 ? "Junk Journal" : "Good Journal";
+            results.Add($$"""{ "id": "https://openalex.org/W{{i + 1}}", "title": "p{{i + 1}}", "publication_date": "2025-01-0{{i + 1}}", "cited_by_count": {{cited}}, "primary_location": { "source": { "display_name": "{{journal}}" } }, "authorships": [] }""");
+        }
+        var json = $$"""{ "meta": { "count": 6 }, "results": [{{string.Join(",", results)}}] }""";
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 2,
+            Sort = "cited_recent",
+            ExcludedJournals = ["Junk Journal"],
+        });
+
+        // W1 (900 cites, junk) excluded; top 2 come from the remaining pool: W2(800), W3(700).
+        Assert.Equal(2, result.Articles.Count);
+        Assert.Equal("W2", result.Articles[0].Id);
+        Assert.Equal("W3", result.Articles[1].Id);
+        Assert.Contains("Excluded 1 result", result.Notice);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ExcludedJournals_ZeroMatchNotifiesTypoRisk()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "genomics",
+            MaxResults = 3,
+            ExcludedJournals = ["Nonexistent Journal"],
+        });
+
+        Assert.NotNull(result.Notice);
+        Assert.Contains("matched 0 results", result.Notice);
+    }
+
     // --- L1 field scoping: search routes through a structured filter clause ---
 
     [Fact]

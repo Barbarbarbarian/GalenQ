@@ -6,6 +6,10 @@ Basic: `bin/GalenQ search pubmed "<query>"`
 
 Unqualified terms are auto-tagged `[tiab]` (title+abstract) before the query is sent — this eliminates most cross-domain pollution (bare `aggression` returns oncology via full-field stemming; `aggression[tiab]` returns psychology). Already-qualified terms (`[ti]`, `[mh]`, `"a b"[tiab]`), boolean operators, and bare years pass through untouched. Use `--fields all` to disable scoping and send the query verbatim; `--explain` shows the rewrite.
 
+## Journal exclusion
+
+`--exclude-journal "A,B"` appends `NOT ("A"[Journal] OR "B"[Journal])` server-side. PubMed matches the **full NLM journal title** — copy the name exactly as shown in output (`The aging male` alone matches 0 records; the full `The aging male : the official journal of...` matches all of them). If a name still appears in results, GalenQ prints an "Exclusion no-op" note.
+
 ## Boolean Operators (must be uppercase)
 
 | Operator | Example |

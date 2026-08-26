@@ -24,7 +24,7 @@ read_when:
 > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > - `openalex` → OpenAlex API（OurResearch）
-> 结果即官方原始数据。少量增强以避免误导：未加字段限定的词自动限定到标题+摘要（`--fields tiab` 默认，`--fields all` 退回全字段；openalex 同样把年份转硬过滤、附引用计数、提供 `--sort cited_recent`）。`--explain` 查看改写，`--json` 结构化输出。
+> 结果即官方原始数据。少量增强以避免误导：未加字段限定的词自动限定到标题+摘要（`--fields tiab` 默认，`--fields all` 退回全字段；openalex 同样把年份转硬过滤、附引用计数、提供 `--sort cited_recent`）。`--explain` 查看改写，`--json` 结构化输出，`--exclude-journal` 排除上一轮发现的垃圾期刊（刊名需按输出原样复制）。
 
 ## 工作流
 
@@ -96,6 +96,9 @@ bin/GalenQ search clinicaltrials "<condition>" --max 5
 
 # 翻页（跳过前 N 条）
 bin/GalenQ search pubmed "<topic>" --max 10 --offset 10
+
+# 排除上一轮发现的垃圾期刊（试错-修正闭环；刊名从上一轮输出原样复制）
+bin/GalenQ search pubmed "<topic>" --max 10 --exclude-journal "<journal A>,<journal B>"
 
 # 按 PMID 拉取详情
 bin/GalenQ fetch pubmed 12345678
