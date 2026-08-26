@@ -10,6 +10,10 @@ Unqualified terms are auto-prefixed `TITLE_ABS:` (title+abstract) before the que
 
 `--exclude-journal "A,B"` appends `NOT (JOURNAL:"A" OR JOURNAL:"B")` server-side. Pass journal titles as shown in output; if a name still appears, GalenQ prints an "Exclusion no-op" note.
 
+## Retraction awareness
+
+Retracted papers are flagged from `commentCorrectionList` types ("Retraction of/in") already in the core-JSON response (no extra API calls), with the `Retracted:` title prefix as fallback: ` [RETRACTED]` after the title in text output; `retracted`/`retraction_type` in `--json`. Works on both `search` and `fetch`.
+
 ## Boolean Operators
 
 Same as PubMed: `AND`, `OR`, `NOT`, `( )`. Must be uppercase. Space between terms works as implicit `AND`.

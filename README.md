@@ -73,6 +73,23 @@ GalenQ ships **no** built-in journal blacklist — quality judgments are yours t
 - **openalex** filters client-side (normalized exact match) and reports `Excluded N result(s) from: ...`. With `--sort cited_recent` the exclusion runs on the over-fetched pool before trimming, so slots are backfilled rather than lost.
 - **clinicaltrials** has no journals — the flag is ignored with a warning.
 
+### Retraction awareness
+
+Evidence tools need a trust floor. Retracted papers and expression-of-concern records are flagged from data **already in the API responses** (zero extra calls):
+
+- **pubmed** — `PublicationTypeList` ("Retracted Publication" / "Retraction Notice") and CommentsCorrections references ("Retraction in: ...", "Expression of concern in: ..."). Covers both `search` and `fetch`.
+- **europepmc** — `commentCorrectionList` semantic types ("Retraction of/in"), with the NLM-synced `Retracted:` title prefix as fallback.
+- **openalex** — no retraction data without Crossref; `retracted` stays `null` (unknown ≠ clean).
+
+Plain text appends ` [RETRACTED]` / ` [EXPRESSION OF CONCERN]` to the title; JSON carries `retracted` (true/false/null) + `retraction_type`.
+
+### Other agent conveniences
+
+- `--max-abstract-chars N` (search & fetch) — truncate abstracts, append `... [truncated]`
+- `fetch ... --json` — same article contract as search (`{db, results: [...]}`)
+- `--json` error mode — failures emit `{"error": "...", "exit_code": N}` on stdout instead of text
+- No-results JSON carries a copy-pasteable `suggestion` (`galenq search europepmc "..."`); text mode prints it before the tips
+
 ## Project Structure
 
 ```

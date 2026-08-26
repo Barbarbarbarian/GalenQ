@@ -24,9 +24,10 @@ var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Desc
 var showScoreOpt = new Option<bool>("--show-score") { Description = "openalex only — print a per-result citation line (total + last 3y). No effect on pubmed/europepmc/clinicaltrials (those APIs don't return citation counts)." };
 var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ => "tiab", Description = "Field scope for unqualified terms (L1 rewrite): tiab (default, title+abstract — kills most cross-domain pollution) | title | abstract | all (legacy full-field escape hatch). Already-qualified terms ([tiab], TITLE:, ...) are never touched." };
 var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Comma-separated journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
-var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts." };
+var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts. Errors in JSON mode emit {\"error\", \"exit_code\"}." };
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
+var maxAbstractCharsOpt = new Option<int?>("--max-abstract-chars") { Description = "Truncate abstracts to N characters (append '... [truncated]'). Default: full abstract." };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
@@ -40,6 +41,7 @@ searchCmd.Options.Add(excludeJournalOpt);
 searchCmd.Options.Add(jsonOpt);
 searchCmd.Options.Add(explainOpt);
 searchCmd.Options.Add(verboseOpt);
+searchCmd.Options.Add(maxAbstractCharsOpt);
 
 // Semantic exit codes: 0=success 1=syntax/usage 2=network/rate-limit 3=no results.
 const int ExitOk = 0;
@@ -62,6 +64,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var json = parseResult.GetValue(jsonOpt);
     var explain = parseResult.GetValue(explainOpt);
     var verbose = parseResult.GetValue(verboseOpt);
+    var maxAbstractChars = parseResult.GetValue(maxAbstractCharsOpt);
 
     var warnings = new List<string>();
 
@@ -76,6 +79,14 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (fields is null)
     {
         Console.Error.WriteLine($"Invalid --fields value '{fieldsRaw}'. Expected: all | tiab | title | abstract.");
+        PrintJsonError(json, $"Invalid --fields value '{fieldsRaw}'. Expected: all | tiab | title | abstract.", ExitUsage);
+        return ExitUsage;
+    }
+
+    if (maxAbstractChars is < 0)
+    {
+        Console.Error.WriteLine($"Invalid --max-abstract-chars {maxAbstractChars}: must be >= 0.");
+        PrintJsonError(json, $"Invalid --max-abstract-chars {maxAbstractChars}: must be >= 0.", ExitUsage);
         return ExitUsage;
     }
 
@@ -93,6 +104,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (service is null)
     {
         Console.Error.WriteLine($"Unsupported database: {db}");
+        PrintJsonError(json, $"Unsupported database: {db}", ExitUsage);
         return ExitUsage;
     }
 
@@ -139,9 +151,11 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
-        Console.Error.WriteLine($"{db} request failed ({ex.GetType().Name}: {ex.Message}). Check network or rate limits; retry or switch database.");
+        var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}). Check network or rate limits; retry or switch database.";
+        Console.Error.WriteLine(msg);
         if (verbose)
             Console.Error.WriteLine(ex);
+        PrintJsonError(json, msg, ExitNetwork);
         return ExitNetwork;
     }
 
@@ -164,6 +178,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     if (result.TotalCount == 0)
     {
+        var suggestion = $"galenq search {FallbackDatabase(db)} \"{query}\"";
         var tips = SuggestQueryRewrite(query, db);
         if (json)
         {
@@ -177,11 +192,13 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
                 Total = 0,
                 Results = [],
                 Warnings = warnings,
+                Suggestion = suggestion,
             }, CliJsonContext.Default.JsonSearchOutput));
         }
         else
         {
             Console.Error.WriteLine("No results found.");
+            Console.Error.WriteLine($"Try: {suggestion}");
             Console.Error.WriteLine(tips);
         }
         return ExitNoResults;
@@ -195,21 +212,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Query = query,
             RewrittenQuery = result.RewrittenQuery,
             Total = result.TotalCount,
-            Results = result.Articles.Select(a => new JsonArticle
-            {
-                Id = a.Id,
-                Pmid = a.Pmid,
-                Doi = a.Doi,
-                Title = a.Title,
-                Journal = a.Journal,
-                Date = a.PublicationDate,
-                Authors = a.Authors.ToList(),
-                CitedByCount = a.CitedByCount,
-                CitedByCountRecent = a.CitedByCountRecent,
-                Url = a.Url,
-                Abstract = brief ? null : a.Abstract,
-                Flags = [],
-            }).ToList(),
+            Results = result.Articles.Select(a => ToJsonArticle(a, brief, maxAbstractChars)).ToList(),
             Warnings = warnings,
         }, CliJsonContext.Default.JsonSearchOutput));
         return ExitOk;
@@ -225,7 +228,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     {
         var idLabel = article.Pmid ?? article.Id;
         Console.WriteLine($"--- {idLabel} ---");
-        Console.WriteLine($"Title: {article.Title}");
+        Console.WriteLine($"Title: {article.Title}{RetractionMarker(article)}");
         if (article.Authors.Length > 0)
             Console.WriteLine($"Authors: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " et al." : "")}");
         if (article.Journal is not null)
@@ -245,7 +248,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         }
         if (!brief)
             Console.WriteLine(article.Abstract is not null
-                ? $"\nAbstract:\n{article.Abstract}"
+                ? $"\nAbstract:\n{TruncateAbstract(article.Abstract, maxAbstractChars)}"
                 : "\n(No abstract available)");
         Console.WriteLine();
     }
@@ -258,19 +261,33 @@ var fetchCmd = new Command("fetch", "Fetch article details");
 var fetchDbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var fetchIdArg = new Argument<string>("id") { DefaultValueFactory = _ => "", Description = "Article ID (e.g. PMID). Optional if --pmids is used." };
 var fetchPmidsOpt = new Option<string>("--pmids") { Description = "Comma-separated PMIDs for batch fetch" };
+var fetchJsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout ({db, results:[...]}), same article fields as search --json." };
+var fetchMaxAbstractOpt = new Option<int?>("--max-abstract-chars") { Description = "Truncate abstracts to N characters (append '... [truncated]')." };
 fetchCmd.Arguments.Add(fetchDbArg);
 fetchCmd.Arguments.Add(fetchIdArg);
 fetchCmd.Options.Add(fetchPmidsOpt);
+fetchCmd.Options.Add(fetchJsonOpt);
+fetchCmd.Options.Add(fetchMaxAbstractOpt);
 fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 {
     var db = parseResult.GetValue(fetchDbArg)!;
     var id = parseResult.GetValue(fetchIdArg)!;
     var pmids = parseResult.GetValue(fetchPmidsOpt);
+    var json = parseResult.GetValue(fetchJsonOpt);
+    var maxAbstractChars = parseResult.GetValue(fetchMaxAbstractOpt);
+
+    if (maxAbstractChars is < 0)
+    {
+        Console.Error.WriteLine($"Invalid --max-abstract-chars {maxAbstractChars}: must be >= 0.");
+        PrintJsonError(json, $"Invalid --max-abstract-chars {maxAbstractChars}: must be >= 0.", 1);
+        return 1;
+    }
 
     var service = CreateService(db);
     if (service is null)
     {
         Console.Error.WriteLine($"Unsupported database: {db}");
+        PrintJsonError(json, $"Unsupported database: {db}", 1);
         return 1;
     }
 
@@ -287,6 +304,7 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return 1;
     }
 
+    var fetched = new List<Article>();
     foreach (var pid in allIds)
     {
         var article = await service.FetchArticleAsync(pid);
@@ -295,9 +313,13 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Console.Error.WriteLine($"Article not found: {pid}");
             continue;
         }
+        fetched.Add(article);
+
+        if (json)
+            continue;
 
         Console.WriteLine($"--- {article.Pmid ?? article.Id} ---");
-        Console.WriteLine($"Title: {article.Title}");
+        Console.WriteLine($"Title: {article.Title}{RetractionMarker(article)}");
         if (article.Authors.Length > 0)
             Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
         if (article.Journal is not null)
@@ -307,8 +329,17 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         if (article.Doi is not null)
             Console.WriteLine($"DOI: {article.Doi}");
         if (article.Abstract is not null)
-            Console.WriteLine($"\nAbstract:\n{article.Abstract}");
+            Console.WriteLine($"\nAbstract:\n{TruncateAbstract(article.Abstract, maxAbstractChars)}");
         Console.WriteLine();
+    }
+
+    if (json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new JsonFetchOutput
+        {
+            Db = db,
+            Results = fetched.Select(a => ToJsonArticle(a, brief: false, maxAbstractChars)).ToList(),
+        }, CliJsonContext.Default.JsonFetchOutput));
     }
     return 0;
 });
@@ -337,6 +368,59 @@ static ILiteratureService? CreateService(string db)
         _ => null,
     };
 }
+
+// Marker appended to the title line in plain-text output. Expression-of-concern gets its own,
+// softer marker — an EoC is an unresolved allegation, not a completed retraction.
+static string RetractionMarker(Article a)
+{
+    if (a.Retracted != true) return "";
+    return a.RetractionType?.Contains("Expression of concern", StringComparison.OrdinalIgnoreCase) == true
+        ? " [EXPRESSION OF CONCERN]"
+        : " [RETRACTED]";
+}
+
+static string? TruncateAbstract(string? text, int? maxChars)
+{
+    if (text is null || maxChars is null or < 0 || text.Length <= maxChars.Value) return text;
+    return text[..maxChars.Value] + "... [truncated]";
+}
+
+// Cross-database fallback suggestion for the no-results path (P2: copy-pasteable command).
+static string FallbackDatabase(string db) => db.ToLowerInvariant() switch
+{
+    "pubmed" => "europepmc",
+    "europepmc" => "pubmed",
+    "clinicaltrials" => "pubmed",
+    _ => "europepmc",
+};
+
+static void PrintJsonError(bool json, string message, int exitCode)
+{
+    if (!json) return;
+    Console.WriteLine(JsonSerializer.Serialize(new JsonErrorOutput
+    {
+        Error = message,
+        ExitCode = exitCode,
+    }, CliJsonContext.Default.JsonErrorOutput));
+}
+
+static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars) => new()
+{
+    Id = a.Id,
+    Pmid = a.Pmid,
+    Doi = a.Doi,
+    Title = a.Title,
+    Journal = a.Journal,
+    Date = a.PublicationDate,
+    Authors = a.Authors.ToList(),
+    CitedByCount = a.CitedByCount,
+    CitedByCountRecent = a.CitedByCountRecent,
+    Url = a.Url,
+    Abstract = brief ? null : TruncateAbstract(a.Abstract, maxAbstractChars),
+    Retracted = a.Retracted,
+    RetractionType = a.RetractionType,
+    Flags = [],
+};
 
 // Outsiders rarely know to scope a query. When a search comes back empty (or, by extension,
 // when results look thin), offer concrete rewrites tailored to each database's query dialect.
@@ -390,6 +474,19 @@ public sealed class JsonSearchOutput
     [JsonPropertyName("total")] public int Total { get; init; }
     [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
     [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
+    [JsonPropertyName("suggestion")] public string? Suggestion { get; init; }
+}
+
+public sealed class JsonFetchOutput
+{
+    [JsonPropertyName("db")] public string Db { get; init; } = "";
+    [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
+}
+
+public sealed class JsonErrorOutput
+{
+    [JsonPropertyName("error")] public string Error { get; init; } = "";
+    [JsonPropertyName("exit_code")] public int ExitCode { get; init; }
 }
 
 public sealed class JsonArticle
@@ -405,6 +502,8 @@ public sealed class JsonArticle
     [JsonPropertyName("cited_by_count_recent")] public int? CitedByCountRecent { get; init; }
     [JsonPropertyName("url")] public string? Url { get; init; }
     [JsonPropertyName("abstract")] public string? Abstract { get; init; }
+    [JsonPropertyName("retracted")] public bool? Retracted { get; init; }
+    [JsonPropertyName("retraction_type")] public string? RetractionType { get; init; }
 
     /// <summary>Reserved for future per-result flags (L2 domain-drift etc.); always empty now.</summary>
     [JsonPropertyName("flags")] public List<string> Flags { get; init; } = [];
@@ -412,4 +511,6 @@ public sealed class JsonArticle
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(JsonSearchOutput))]
+[JsonSerializable(typeof(JsonFetchOutput))]
+[JsonSerializable(typeof(JsonErrorOutput))]
 internal partial class CliJsonContext : JsonSerializerContext { }

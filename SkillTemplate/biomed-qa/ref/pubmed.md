@@ -10,6 +10,10 @@ Unqualified terms are auto-tagged `[tiab]` (title+abstract) before the query is 
 
 `--exclude-journal "A,B"` appends `NOT ("A"[Journal] OR "B"[Journal])` server-side. PubMed matches the **full NLM journal title** — copy the name exactly as shown in output (`The aging male` alone matches 0 records; the full `The aging male : the official journal of...` matches all of them). If a name still appears in results, GalenQ prints an "Exclusion no-op" note.
 
+## Retraction awareness
+
+Retracted papers are flagged from data already in the EFetch response (no extra API calls): ` [RETRACTED]` after the title in text output; `retracted: true` + `retraction_type` (e.g. "Retracted Publication", "Retraction Notice", "Retraction in") in `--json`. Expression-of-concern records get ` [EXPRESSION OF CONCERN]`. Works on both `search` and `fetch`.
+
 ## Boolean Operators (must be uppercase)
 
 | Operator | Example |

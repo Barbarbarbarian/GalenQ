@@ -267,6 +267,117 @@ public class EuropePmcServiceTests
         Assert.Contains("NOT (JOURNAL:\"Gut microbes\" OR JOURNAL:\"Frontiers in microbiology\")", result.RewrittenQuery);
     }
 
+    // --- Retraction detection (same core-JSON response — zero extra API calls) ---
+
+    [Fact]
+    public async Task SearchAsync_MarksRetractedViaCommentCorrectionType()
+    {
+        // Structure verified live on PMID 37078007: commentCorrection entries carry an
+        // explicit semantic type field ("Retraction of", "Retraction in", ...).
+        var json = """
+        {
+            "hitCount": 1,
+            "resultList": {
+                "result": [
+                    {
+                        "id": "37078007",
+                        "pmid": "37078007",
+                        "title": "Retracted: Extra Dose of Vitamin C.",
+                        "commentCorrectionList": {
+                            "commentCorrection": [
+                                { "id": "30069463", "source": "MED", "reference": "Biomed Res Int. 2018", "type": "Retraction of", "orderIn": "1" }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "vitamin C",
+        });
+
+        var article = Assert.Single(result.Articles);
+        Assert.True(article.Retracted);
+        Assert.Equal("Retraction of", article.RetractionType);
+    }
+
+    [Fact]
+    public async Task SearchAsync_MarksRetractedViaTitlePrefixFallback()
+    {
+        // No commentCorrectionList — fall back to the "Retracted:" title prefix NLM syncs.
+        var json = """
+        {
+            "hitCount": 1,
+            "resultList": {
+                "result": [
+                    { "id": "123", "pmid": "123", "title": "Retracted: Something dubious." }
+                ]
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "dubious",
+        });
+
+        var article = Assert.Single(result.Articles);
+        Assert.True(article.Retracted);
+        Assert.Equal("Retracted (title prefix)", article.RetractionType);
+    }
+
+    [Fact]
+    public async Task SearchAsync_OrdinaryComment_IsNotRetraction()
+    {
+        // "Comment on" is commentary, not a retraction — must NOT flag.
+        var json = """
+        {
+            "hitCount": 1,
+            "resultList": {
+                "result": [
+                    {
+                        "id": "456",
+                        "pmid": "456",
+                        "title": "Normal paper",
+                        "commentCorrectionList": {
+                            "commentCorrection": [
+                                { "id": "789", "source": "MED", "reference": "Some journal", "type": "Comment on", "orderIn": "1" }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "normal",
+        });
+
+        var article = Assert.Single(result.Articles);
+        Assert.False(article.Retracted);
+        Assert.Null(article.RetractionType);
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _responseJson;

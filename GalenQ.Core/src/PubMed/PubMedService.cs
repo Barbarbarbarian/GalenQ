@@ -154,6 +154,7 @@ public class PubMedService : ILiteratureService
             var articleIdList = pubmedArticle.Element("PubmedData")?.Element("ArticleIdList");
 
             var pmid = medline.Element("PMID")?.Value;
+            var (retracted, retractionType) = ParseRetraction(pubmedArticle, medline);
 
             articles.Add(new Article
             {
@@ -167,10 +168,46 @@ public class PubMedService : ILiteratureService
                 Doi = ParseDoi(articleIdList),
                 Url = pmid is not null ? $"https://pubmed.ncbi.nlm.nih.gov/{pmid}/" : null,
                 Database = "pubmed",
+                Retracted = retracted,
+                RetractionType = retractionType,
             });
         }
 
         return articles;
+    }
+
+    /// <summary>
+    /// Detects retraction / expression-of-concern from the SAME EFetch response — no extra API
+    /// calls. Signal 1: PublicationTypeList ("Retracted Publication" = the retracted original,
+    /// "Retraction Notice" = the notice itself — both warrant a marker when surfaced). Signal 2:
+    /// CommentsCorrections citations ("Retraction in: ...", "Expression of concern in: ...").
+    /// Absence of signals means PubMed positively knows the record is clean → false, not null.
+    /// </summary>
+    private static (bool Retracted, string? RetractionType) ParseRetraction(XElement pubmedArticle, XElement? medline)
+    {
+        // PublicationTypeList lives under MedlineCitation/Article in current EFetch output;
+        // check the parent too for robustness against format drift.
+        var pubTypes = medline?.Element("Article")?.Element("PublicationTypeList")?.Elements("PublicationType")
+            ?? medline?.Element("PublicationTypeList")?.Elements("PublicationType")
+            ?? [];
+        var typeHit = pubTypes.Select(e => e.Value.Trim())
+            .FirstOrDefault(t => t.Contains("Retract", StringComparison.OrdinalIgnoreCase));
+        if (typeHit is not null)
+            return (true, typeHit);
+
+        foreach (var citation in pubmedArticle.Descendants("Citation"))
+        {
+            var text = citation.Value.Trim();
+            if (text.StartsWith("Retraction", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Expression of concern", StringComparison.OrdinalIgnoreCase))
+            {
+                // Keep the semantic prefix (text before the first ':') as the type.
+                var colon = text.IndexOf(':');
+                return (true, colon > 0 ? text[..colon].Trim() : text);
+            }
+        }
+
+        return (false, null);
     }
 
     private static string? ParseAbstract(XElement? article)

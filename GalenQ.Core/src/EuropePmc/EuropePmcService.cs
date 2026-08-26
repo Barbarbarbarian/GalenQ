@@ -140,6 +140,7 @@ public class EuropePmcService : ILiteratureService
     {
         var pmid = item.GetPropertyOrNull("pmid")?.GetString()
                    ?? item.GetPropertyOrNull("id")?.GetString();
+        var (retracted, retractionType) = ParseRetraction(item);
 
         return new Article
         {
@@ -155,7 +156,40 @@ public class EuropePmcService : ILiteratureService
             Doi = item.GetPropertyOrNull("doi")?.GetString(),
             Url = pmid is not null ? $"https://europepmc.org/article/MED/{pmid}" : null,
             Database = "europepmc",
+            Retracted = retracted,
+            RetractionType = retractionType,
         };
+    }
+
+    /// <summary>
+    /// Retraction detection from the SAME core-JSON response — no extra API calls. Primary
+    /// signal: commentCorrectionList.commentCorrection[].type carries an explicit semantic
+    /// ("Retraction of", "Retraction in", "Expression of concern in"; verified live on PMID
+    /// 37078007). Fallback: the "Retracted:" title prefix NLM syncs. Clean records → false.
+    /// </summary>
+    private static (bool Retracted, string? RetractionType) ParseRetraction(JsonElement item)
+    {
+        var corrections = item.GetPropertyOrNull("commentCorrectionList")
+            ?.GetPropertyOrNull("commentCorrection");
+        if (corrections is not null)
+        {
+            foreach (var c in corrections.Value.EnumerateArray())
+            {
+                var type = c.GetPropertyOrNull("type")?.GetString();
+                if (type is not null &&
+                    (type.Contains("Retract", StringComparison.OrdinalIgnoreCase) ||
+                     type.Contains("Expression of concern", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return (true, type);
+                }
+            }
+        }
+
+        var title = item.GetPropertyOrNull("title")?.GetString();
+        if (title is not null && title.StartsWith("Retracted", StringComparison.OrdinalIgnoreCase))
+            return (true, "Retracted (title prefix)");
+
+        return (false, null);
     }
 
     private static string? ParseAbstract(JsonElement item)

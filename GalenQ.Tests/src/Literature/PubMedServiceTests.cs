@@ -351,6 +351,139 @@ public class PubMedServiceTests
         Assert.Null(article);
     }
 
+    // --- Retraction detection (same EFetch response — zero extra API calls) ---
+
+    [Fact]
+    public async Task FetchArticleAsync_MarksRetractedViaPublicationType()
+    {
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>37078007</PMID>
+                    <Article>
+                        <ArticleTitle>Retracted: Extra Dose of Vitamin C.</ArticleTitle>
+                        <PublicationTypeList>
+                            <PublicationType UI="D016440">Retraction Notice</PublicationType>
+                        </PublicationTypeList>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("37078007");
+
+        Assert.NotNull(article);
+        Assert.True(article.Retracted);
+        Assert.Equal("Retraction Notice", article.RetractionType);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_MarksRetractedViaCommentsCorrections()
+    {
+        // The retracted ORIGINAL: no retraction PublicationType, but PubmedData carries a
+        // "Retraction in: ..." CommentsCorrections reference.
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>30069463</PMID>
+                    <Article>
+                        <ArticleTitle>Extra Dose of Vitamin C Based on a Daily Supplementation.</ArticleTitle>
+                    </Article>
+                </MedlineCitation>
+                <PubmedData>
+                    <ReferenceList>
+                        <Reference>
+                            <Citation>Retraction in: Biomed Res Int. 2023;2023:9876543</Citation>
+                            <ArticleIdList>
+                                <ArticleId IdType="pubmed">37078007</ArticleId>
+                            </ArticleIdList>
+                        </Reference>
+                    </ReferenceList>
+                </PubmedData>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("30069463");
+
+        Assert.NotNull(article);
+        Assert.True(article.Retracted);
+        Assert.Equal("Retraction in", article.RetractionType);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_MarksExpressionOfConcern()
+    {
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>11111111</PMID>
+                    <Article>
+                        <ArticleTitle>Some disputed paper.</ArticleTitle>
+                    </Article>
+                </MedlineCitation>
+                <PubmedData>
+                    <ReferenceList>
+                        <Reference>
+                            <Citation>Expression of concern in: J Example. 2024;1:1</Citation>
+                        </Reference>
+                    </ReferenceList>
+                </PubmedData>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("11111111");
+
+        Assert.NotNull(article);
+        Assert.True(article.Retracted);
+        Assert.Equal("Expression of concern in", article.RetractionType);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_CleanRecord_IsExplicitlyNotRetracted()
+    {
+        // PubMed positively knows the record is clean → false, not null (unlike openalex).
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>12345678</PMID>
+                    <Article>
+                        <ArticleTitle>A perfectly fine paper.</ArticleTitle>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("12345678");
+
+        Assert.NotNull(article);
+        Assert.False(article.Retracted);
+        Assert.Null(article.RetractionType);
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _searchJson;

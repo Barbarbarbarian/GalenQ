@@ -13,5 +13,14 @@ public class Article
     public string? Url { get; init; }
     public int? CitedByCount { get; init; }
     public int? CitedByCountRecent { get; init; }
+
+    /// <summary>Retraction/expression-of-concern status when the database exposes it (pubmed,
+    /// europepmc). Null = unknown (openalex has no retraction data without Crossref).</summary>
+    public bool? Retracted { get; init; }
+
+    /// <summary>The database's own signal, e.g. "Retracted Publication", "Retraction Notice",
+    /// "Retraction in", "Retraction of", "Expression of concern in".</summary>
+    public string? RetractionType { get; init; }
+
     public required string Database { get; init; }
 }
