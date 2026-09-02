@@ -6,9 +6,10 @@ obj/
 *.sln.docstates
 *.nupkg
 
-## IDE / Claude
+## IDE / Agent tools
 .idea/
 .claude/
+.zcode/
 
 ## Publish 产物
 Publish/
