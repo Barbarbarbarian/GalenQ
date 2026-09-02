@@ -84,6 +84,22 @@ public static class QueryTransformer
         return Rewrite(query, (leading, core, trailing) => leading + prefix + core + trailing);
     }
 
+    /// <summary>arXiv: prefix unqualified terms with abs:/ti: (its search_query field prefixes).</summary>
+    public static string ForArxiv(string query, FieldScope scope)
+    {
+        var prefix = scope switch
+        {
+            // arXiv has no combined title+abstract prefix; abstract scoping is the closer match.
+            FieldScope.TitleAbstract => "abs:",
+            FieldScope.Title => "ti:",
+            FieldScope.Abstract => "abs:",
+            _ => null,
+        };
+        if (prefix is null) return query;
+
+        return Rewrite(query, (leading, core, trailing) => leading + prefix + core + trailing);
+    }
+
     private static bool IsPassthrough(string core)
     {
         if (core.Length == 0) return true;

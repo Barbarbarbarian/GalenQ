@@ -7,6 +7,7 @@ using GalenQ.Core.PubMed;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.ClinicalTrials;
 using GalenQ.Core.OpenAlex;
+using GalenQ.Core.Arxiv;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -98,9 +99,9 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     // Semicolon preferred: journal names can contain commas ("Hematology (Amsterdam, Netherlands)").
     // Comma stays as a fallback for backward compatibility when no semicolon is present.
 
-    if (excludedJournals.Count > 0 && db == "clinicaltrials")
+    if (excludedJournals.Count > 0 && (db == "clinicaltrials" || db == "arxiv"))
     {
-        warnings.Add("--exclude-journal has no effect on clinicaltrials (trials have no journals), ignored.");
+        warnings.Add($"--exclude-journal has no effect on {db} (no journal metadata), ignored.");
         excludedJournals.Clear();
     }
 
@@ -117,21 +118,24 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     if (fieldRaw is not null || excludeFields.Count > 0)
     {
-        if (db != "openalex")
+        if (db != "openalex" && db != "arxiv")
         {
-            warnings.Add($"--field/--exclude-field are only supported by openalex, ignoring for '{db}'.");
+            warnings.Add($"--field/--exclude-field are only supported by openalex and arxiv, ignoring for '{db}'.");
             excludeFields.Clear();
         }
         else if (fieldRaw is not null)
         {
-            var ids = fieldRaw
-                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                .Select(OpenAlexFields.Resolve)
-                .ToList();
+            var values = fieldRaw
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var ids = db == "arxiv"
+                ? values.Select(ArxivGroups.Resolve).ToList()
+                : values.Select(OpenAlexFields.Resolve).ToList();
             if (ids.Any(id => id is null))
             {
-                var known = string.Join(", ", OpenAlexFields.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
-                var msg = $"Unknown --field value '{fieldRaw}'. Use a field name, a bare id, or 'fields/N'. Known fields: {known}.";
+                var known = db == "arxiv"
+                    ? string.Join(", ", ArxivGroups.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+                    : string.Join(", ", OpenAlexFields.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
+                var msg = $"Unknown --field value '{fieldRaw}'. Use a field/group name or a bare id. Known fields: {known}.";
                 Console.Error.WriteLine(msg);
                 PrintJsonError(json, msg, ExitUsage);
                 return ExitUsage;
@@ -412,6 +416,10 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("    sorts: pub_date, cited, cited_recent | fields: tiab/title/abstract | retraction: no (use pubmed fetch)");
     Console.WriteLine("    discipline: --field/--exclude-field + per-result topic/field/domain + fields distribution");
     Console.WriteLine("    also: --semantic, --show-score, year auto-filter, related_works");
+    Console.WriteLine("  arxiv             arXiv — preprints: physics, math, CS, statistics, quantitative biology (Cornell)");
+    Console.WriteLine("    sorts: relevance, pub_date | fields: tiab→abs:/title→ti: | retraction: no");
+    Console.WriteLine("    discipline: --field by group (computer science, mathematics, physics, quantitative biology, ...) + fields distribution");
+    Console.WriteLine("    also: year auto-filter → submittedDate range | no citation data (no cited sorts)");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -423,6 +431,7 @@ static ILiteratureService? CreateService(string db)
         "europepmc" => new EuropePmcService(new HttpClient()),
         "clinicaltrials" => new ClinicalTrialsService(new HttpClient()),
         "openalex" => new OpenAlexService(new HttpClient()),
+        "arxiv" => new ArxivService(new HttpClient()),
         _ => null,
     };
 }

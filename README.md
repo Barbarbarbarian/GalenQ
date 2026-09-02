@@ -3,7 +3,7 @@
 > **Languages:** English | [Français](README.fr.md) | [简体中文](README.zh-CN.md)
 
 Scholarly literature search tool with CLI and MCP interfaces — discover literature **and the connections across disciplines**.
-Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
+Supports PubMed, Europe PMC, ClinicalTrials.gov, OpenAlex, and arXiv.
 
 ## Features
 
@@ -145,6 +145,7 @@ dotnet test
 | `europepmc` | 40M+ records + preprints | No | pub_date, cited | ✅ | — |
 | `clinicaltrials` | 500K+ clinical trials | No | pub_date, relevance | n/a | — |
 | `openalex` | 250M+ scholarly works, all fields | No (usage-based billing) | pub_date, cited, cited_recent | ❌ (use `fetch pubmed`) | ✅ topic/field/domain, `--field`, distribution, related_works |
+| `arxiv` | 2.4M+ preprints: physics/math/CS/stats/q-bio | No (rate-limited; auto-retry) | relevance, pub_date | ❌ | ✅ category/group, `--field`, distribution |
 
 ## Sorting guide (and pitfalls)
 
