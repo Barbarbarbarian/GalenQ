@@ -55,6 +55,16 @@ $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 $successCount = 0
 $failCount = 0
 
+# Windows 上工具句柄延迟释放会偶发 IOException（本仓库已多次踩中），复制带重试
+function Copy-WithRetry {
+    param($Src, $Dst, [int]$Max = 5)
+    for ($i = 0; $i -lt $Max; $i++) {
+        try { Copy-Item $Src $Dst -Recurse -Force -ErrorAction Stop; return }
+        catch { Start-Sleep -Milliseconds 400 }
+    }
+    Copy-Item $Src $Dst -Recurse -Force  # 最后一次不再吞错，让真实失败浮出
+}
+
 Write-Host "=== $rid ===" -ForegroundColor Cyan
 
 # 收集可执行文件路径
@@ -154,15 +164,18 @@ if ($successCount -gt 0) {
                     $osName = if ($rid.StartsWith('win')) { '"win32", "windows"' }
                               elseif ($rid.StartsWith('osx')) { '"darwin", "macos"' }
                               else { '"linux"' }
-                    $content = (Get-Content $skillMd -Raw) -replace '__OS__', $osName
-                    Set-Content -Path (Join-Path $skillDir "SKILL.md") -Value $content -NoNewline
+                    # 必须显式 UTF-8：PS 5.1 的 Get-Content/Set-Content 对无 BOM 文件按 ANSI
+                    # 读写，中文经 GBK round-trip 会静默丢字节（内容相关，时好时坏）。
+                    # .NET ReadAllText 默认 UTF-8；WriteAllText 用无 BOM 编码（YAML 前忌 BOM）。
+                    $content = [IO.File]::ReadAllText($skillMd) -replace '__OS__', $osName
+                    [IO.File]::WriteAllText((Join-Path $skillDir "SKILL.md"), $content, (New-Object System.Text.UTF8Encoding($false)))
                 }
 
                 $skillRefDir = Join-Path $_.FullName "ref"
                 if (Test-Path $skillRefDir) {
                     $destRefDir = Join-Path $skillDir "ref"
                     New-Item -ItemType Directory -Path $destRefDir -Force | Out-Null
-                    Copy-Item "$skillRefDir/*" $destRefDir -Recurse -Force
+                    Copy-WithRetry "$skillRefDir/*" $destRefDir
                 }
 
                 # 术语表等静态资源（glossary/ → ../glossary 目录符号链接，与 ref 同模式）
@@ -170,7 +183,7 @@ if ($successCount -gt 0) {
                 if (Test-Path $skillGlossaryDir) {
                     $destGlossaryDir = Join-Path $skillDir "glossary"
                     New-Item -ItemType Directory -Path $destGlossaryDir -Force | Out-Null
-                    Copy-Item "$skillGlossaryDir/*" $destGlossaryDir -Recurse -Force
+                    Copy-WithRetry "$skillGlossaryDir/*" $destGlossaryDir
                 }
             }
         }

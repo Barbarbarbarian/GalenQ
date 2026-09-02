@@ -161,7 +161,7 @@ bin/GalenQ search openalex "<paragraph-length description>" --semantic --max 10
 | SMD（标准化均差） | 用于合并不同量表的效应大小 |
 ```
 
-**术语表页面（交付附件）：** 报告中使用了统计/流行病学术语时，随报告一并交付本目录 `glossary/epidemiology.html`（自包含响应式网页，无需网络；以吸烟与健康为贯穿案例，含 OR/RR/HR/ARR/NNT/CI/P 值/诊断四元组/I²/SMD/混杂偏倚/Bradford Hill 因果准则的完整解释与常见误读）。在报告的"阅读前须知"中提示读者：遇到术语可查阅该页面。
+**术语表页面（交付附件）：** 报告中使用了统计/流行病学术语时，随报告一并交付本目录 `glossary/epidemiology.html`（自包含响应式网页，无需网络；以吸烟与健康为贯穿案例）。页面首卡「五问读数法」为读者提供阅读顺序入口（设计→度量→精确度→证据强度→因果）；内容含 RCT 与四类研究设计对照、OR/RR/HR/ARR/NNT、CI/P 值、诊断四元组、I²/SMD、证据金字塔与 GRADE、混杂偏倚与 Bradford Hill 因果准则的完整解释与常见误读。在报告的"阅读前须知"中提示读者：遇到术语可查阅该页面，建议从「五问读数法」开始读。
 
 ### 引用格式
 
