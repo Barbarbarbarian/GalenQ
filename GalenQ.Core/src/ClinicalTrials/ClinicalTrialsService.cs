@@ -36,7 +36,7 @@ public class ClinicalTrialsService : ILiteratureService
                   "&countTotal=true" +
                   (sort is not null ? $"&sort={sort}" : "");
 
-        var json = await _http.GetStringAsync(url);
+        var json = await _http.GetStringWithRetryAsync(url);
 
         // ClinicalTrials.gov v2 uses token-based pagination (pageToken/nextPageToken), which can't
         // be derived from a numeric offset. Surfacing this rather than silently returning page 1.
@@ -58,7 +58,7 @@ public class ClinicalTrialsService : ILiteratureService
 
         try
         {
-            var json = await _http.GetStringAsync(url);
+            var json = await _http.GetStringWithRetryAsync(url);
             return ParseStudy(json);
         }
         catch (HttpRequestException)

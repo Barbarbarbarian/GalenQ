@@ -1,4 +1,3 @@
-using System.Net;
 using System.Xml.Linq;
 using GalenQ.Core.Literature;
 using GalenQ.Core.OpenAlex;
@@ -104,33 +103,8 @@ public class ArxivService : ILiteratureService
         return result.Articles.FirstOrDefault();
     }
 
-    /// <summary>arXiv rate-limits aggressively (429 AND 503 both mean "back off" — IP-level
-    /// blocks can persist for minutes). Retry honors the server's Retry-After header when
-    /// present, otherwise escalating backoff (3 s, 6 s), then surfaces.</summary>
-    private async Task<string> GetStringWithRetryAsync(string url)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            using var response = await _http.GetAsync(url);
-            if (response.IsSuccessStatusCode)
-                return await response.Content.ReadAsStringAsync();
-
-            var throttled = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
-            if (!throttled || attempt >= 2)
-                throw new HttpRequestException(
-                    $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase ?? "Unknown Error"}).",
-                    null,
-                    response.StatusCode);
-
-            // Server told us how long to wait — honor it (capped so a hostile/misbehaving
-            // header can't hang the CLI indefinitely).
-            var delay = TimeSpan.FromSeconds(3 * (attempt + 1));
-            if (response.Headers.RetryAfter?.Delta is { } delta)
-                delay = TimeSpan.FromSeconds(Math.Min(Math.Max(delay.TotalSeconds, delta.TotalSeconds), 30));
-
-            await Task.Delay(delay);
-        }
-    }
+    /// <summary>Retries via the shared <see cref="HttpRetry"/> helper (429/503 + Retry-After).</summary>
+    private Task<string> GetStringWithRetryAsync(string url) => _http.GetStringWithRetryAsync(url);
 
     private static SearchResult ParseFeed(string xml, SearchRequest request, string? notice, string? rewrittenQuery)
     {

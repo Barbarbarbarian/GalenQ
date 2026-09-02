@@ -61,7 +61,7 @@ public class EuropePmcService : ILiteratureService
         }
 
         var url = UrlBuilder.Build(BaseUrl, queryParams);
-        var json = await _http.GetStringAsync(url);
+        var json = await _http.GetStringWithRetryAsync(url);
         var result = ParseSearchResponse(json, request, notice,
             rewritten == request.Query ? null : rewritten);
 
@@ -99,7 +99,7 @@ public class EuropePmcService : ILiteratureService
         };
 
         var url = UrlBuilder.Build(BaseUrl, queryParams);
-        var json = await _http.GetStringAsync(url);
+        var json = await _http.GetStringWithRetryAsync(url);
         var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id }, null, null);
 
         return result.Articles.Count > 0 ? result.Articles[0] : null;

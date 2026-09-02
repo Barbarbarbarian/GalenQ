@@ -12,6 +12,10 @@ By default the query routes through `filter=title_and_abstract.search:<query>` i
 
 OpenAlex lacks abstracts (`abstract_inverted_index`) for some works — notably certain Elsevier journals (e.g. Cell Systems). Symptom: `fetch openalex` returns title/citations but no abstract. Fallback: take the `doi` from the result and resolve it via pubmed — `bin/GalenQ search pubmed "<doi>[doi]"` → `fetch pubmed <PMID>` gives the full abstract plus a retraction check in one hop.
 
+## Duplicate collapse (automatic)
+
+The same work often carries two OpenAlex records (arXiv preprint + published version with different DOIs/W-ids). GalenQ collapses them client-side — identical DOI, or matching normalized title with publication years ≤1 apart (short generic titles like "Editorial" are guarded) — keeping the higher-cited version and reporting `Collapsed N duplicate record(s)`. Runs before field exclusion, rerank and distribution, so freed slots hold distinct works.
+
 ## Journal exclusion
 
 `--exclude-journal "A,B"` filters client-side (case-insensitive exact match on the journal name) and reports `Excluded N result(s) from: ...`. Semicolon-separated when names contain commas. With `--sort cited_recent` the exclusion runs on the over-fetched pool **before** the rerank trim — excluded slots are backfilled from the pool. In regular mode the page may simply show fewer than `--max` results.

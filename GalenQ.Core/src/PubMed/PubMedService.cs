@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
@@ -74,7 +73,8 @@ public class PubMedService : ILiteratureService
         }
 
         var url = UrlBuilder.Build(ESearchUrl, queryParams);
-        var response = await _http.GetFromJsonAsync(url, ESearchJsonContext.Default.ESearchResponse);
+        var json = await _http.GetStringWithRetryAsync(url);
+        var response = JsonSerializer.Deserialize(json, ESearchJsonContext.Default.ESearchResponse);
 
         if (response?.ESearchResult is null || response.ESearchResult.IdList is null)
         {
@@ -136,7 +136,7 @@ public class PubMedService : ILiteratureService
         };
 
         var url = UrlBuilder.Build(EFetchUrl, queryParams);
-        var xml = await _http.GetStringAsync(url);
+        var xml = await _http.GetStringWithRetryAsync(url);
         return ParseArticles(xml);
     }
 

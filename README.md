@@ -91,6 +91,8 @@ Plain text appends ` [RETRACTED]` / ` [EXPRESSION OF CONCERN]` to the title; JSO
 - `fetch ... --json` — same article contract as search (`{db, results: [...]}`)
 - `--json` error mode — failures emit `{"error": "...", "exit_code": N}` on stdout instead of text
 - No-results JSON carries a copy-pasteable `suggestion` (`galenq search europepmc "..."`); text mode prints it before the tips
+- **Transient-error retry (all databases)** — 429/503 with Retry-After honoring and escalating backoff; single hiccups no longer surface as failures
+- **Duplicate collapse (openalex)** — the same work's preprint/published records collapse into the higher-cited version (notice reports the count), so result slots go to distinct works
 
 ### Discipline dimensions (openalex): cross-discipline connection discovery
 

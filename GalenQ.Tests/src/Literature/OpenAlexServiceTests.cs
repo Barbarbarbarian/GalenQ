@@ -879,6 +879,118 @@ public class OpenAlexServiceTests
         Assert.Contains("medicine", OpenAlexFields.ByName.Keys);
     }
 
+    // --- Shared transient retry (HttpRetry): 429 then success must not surface ---
+
+    [Fact]
+    public async Task SearchAsync_Transient429_RetriesAndSucceeds()
+    {
+        var json = """{ "meta": { "count": 1 }, "results": [ { "id": "https://openalex.org/W1", "title": "ok", "publication_date": "2025-01-01", "cited_by_count": 1, "authorships": [] } ] }""";
+        using var handler = new SequenceHandler(
+            new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests),
+            new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new() { Database = "openalex", Query = "test", MaxResults = 5 });
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(2, handler.Calls); // one throttle + one success, no exception
+    }
+
+    // --- Duplicate collapse (preprint/published pairs) ---
+
+    private static string WorkJson(string id, string title, string date, int cited, string? doi = null, string? journal = null, string? field = null) =>
+        $$"""{ "id": "https://openalex.org/{{id}}", "title": "{{title}}", "publication_date": "{{date}}", "cited_by_count": {{cited}}{{(doi is null ? "" : $", \"doi\": \"{doi}\"")}}{{(journal is null ? "" : $", \"primary_location\": {{ \"source\": {{ \"display_name\": \"{journal}\" }} }}")}}{{(field is null ? "" : $", \"primary_topic\": {{ \"display_name\": \"t\", \"field\": {{ \"display_name\": \"{field}\" }} }}")}}, "authorships": [] }""";
+
+    private static SearchResult SearchWith(params string[] works)
+    {
+        var json = $$"""{ "meta": { "count": {{works.Length}} }, "results": [{{string.Join(",", works)}}] }""";
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        return new OpenAlexService(http).SearchAsync(new() { Database = "openalex", Query = "test", MaxResults = 10 }).GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public void SearchAsync_SameDoi_CollapsesToHigherCited()
+    {
+        var result = SearchWith(
+            WorkJson("W1", "Version A", "2023-01-01", 10, doi: "10.1/x"),
+            WorkJson("W2", "Version B", "2023-06-01", 500, doi: "10.1/x"));
+
+        var a = Assert.Single(result.Articles);
+        Assert.Equal("W2", a.Id); // higher-cited survivor
+        Assert.Contains("Collapsed 1 duplicate record(s)", result.Notice);
+    }
+
+    [Fact]
+    public void SearchAsync_PreprintPublishedPair_CollapsesDespiteDifferentDois()
+    {
+        // arXiv preprint (arXiv DOI, no journal, few citations) vs published version
+        // (venue DOI, journal set, more citations) — the pattern seen in live searches.
+        var result = SearchWith(
+            WorkJson("W1", "Generative Agents: Interactive Simulacra of Human Behavior", "2023-04-07", 181, doi: "10.48550/arXiv.2304.03442"),
+            WorkJson("W2", "Generative Agents: Interactive Simulacra of Human Behavior", "2023-04-27", 1046, doi: "10.1145/3586183.3609763", journal: "UIST"));
+
+        var a = Assert.Single(result.Articles);
+        Assert.Equal("W2", a.Id);
+        Assert.Equal("UIST", a.Journal);
+        Assert.Contains("Collapsed 1 duplicate record(s)", result.Notice);
+    }
+
+    [Fact]
+    public void SearchAsync_DistinctTitles_AreNotCollapsed()
+    {
+        var result = SearchWith(
+            WorkJson("W1", "Feedback systems an introduction for scientists", "2008-12-01", 2050),
+            WorkJson("W2", "Antithetic integral feedback robust perfect adaptation", "2016-01-01", 460));
+
+        Assert.Equal(2, result.Articles.Count);
+        Assert.DoesNotContain("Collapsed", result.Notice ?? "");
+    }
+
+    [Fact]
+    public void SearchAsync_ShortGenericTitle_IsGuardedAgainstCollapse()
+    {
+        // "Editorial"-type titles must not merge different works.
+        var result = SearchWith(
+            WorkJson("W1", "Editorial", "2023-01-01", 5),
+            WorkJson("W2", "Editorial", "2023-02-01", 7));
+
+        Assert.Equal(2, result.Articles.Count);
+    }
+
+    [Fact]
+    public void SearchAsync_FieldDistribution_ComputedAfterCollapse()
+    {
+        var result = SearchWith(
+            WorkJson("W1", "A very long and specific title about topic alpha", "2023-01-01", 10, field: "Computer Science"),
+            WorkJson("W2", "A very long and specific title about topic alpha", "2024-01-01", 20, field: "Computer Science"),
+            WorkJson("W3", "A very long and specific title about topic beta", "2023-01-01", 1, field: "Physics and Astronomy"));
+
+        // One CS record collapsed, distribution describes the post-collapse set.
+        Assert.Equal(2, result.Articles.Count);
+        Assert.Equal(1, result.FieldDistribution!["Computer Science"]);
+        Assert.Equal(1, result.FieldDistribution!["Physics and Astronomy"]);
+    }
+
+    private class SequenceHandler : HttpMessageHandler
+    {
+        private readonly HttpResponseMessage[] _responses;
+        private int _index;
+
+        public SequenceHandler(params HttpResponseMessage[] responses) => _responses = responses;
+
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var response = _responses[Math.Min(_index, _responses.Length - 1)];
+            _index++;
+            return Task.FromResult(response);
+        }
+    }
+
     private class CapturingHandler : HttpMessageHandler
     {
         private readonly string _responseJson;
