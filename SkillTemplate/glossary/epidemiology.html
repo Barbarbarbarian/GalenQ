@@ -184,7 +184,7 @@
     <h3><span class="abbr">RR</span> 相对危险度 <span class="en">Relative Risk / Risk Ratio</span></h3>
     <p class="def">暴露组与非暴露组<strong>发生某结局的概率之比</strong>。来自队列研究（前瞻追踪人群）。RR = 1 无关联；&gt; 1 危险因素；&lt; 1 保护因素。</p>
     <span class="formula">RR = 暴露组发病率 ÷ 非暴露组发病率</span>
-    <div class="example"><span class="tag">吸烟案例</span>　英国医生研究追踪 50 年：重度吸烟者肺癌年死亡率约 <span class="num">120/10万</span>，不吸烟者约 <span class="num">10/10万</span> → <span class="num">RR = 12</span>。解读：重度吸烟者死于肺癌的概率是不吸烟者的 12 倍。</div>
+    <div class="example"><span class="tag">吸烟案例（真实数据）</span>　英国医生研究 40 年随访（Doll 等, BMJ 1994）：从不吸烟者肺癌年死亡率约 <span class="num">14/10万</span>，每日吸烟 ≥25 支者约 <span class="num">355/10万</span> → <span class="num">RR ≈ 25</span>。解读：重度吸烟者死于肺癌的概率是从不吸烟者的约 25 倍。</div>
     <div class="misread"><span class="tag">常见误读</span>　"RR = 12" 不代表「绝对风险很高」——若基线风险极低（如 0.001%），12 倍后也只是 0.012%。相对数必须结合绝对风险（见 ARR）一起读。另注意：RR 只能由队列研究/随机试验直接计算，病例对照研究算不出 RR。</div>
   </div>
 
@@ -192,13 +192,13 @@
     <h3><span class="abbr">OR</span> 比值比 <span class="en">Odds Ratio</span></h3>
     <p class="def">暴露组与非暴露组<strong>发生结局的比值（odds）之比</strong>。是病例对照研究、Logistic 回归的标配效应量。结局罕见时 OR ≈ RR；结局常见时 OR 会系统性夸大关联。</p>
     <span class="formula">OR = (病例组暴露比数) ÷ (对照组暴露比数) = ad ÷ bc</span>
-    <div class="example"><span class="tag">吸烟案例</span>　经典病例对照设计：100 名肺癌患者中 90 人吸烟，100 名健康对照中 50 人吸烟。
+    <div class="example"><span class="tag">吸烟案例（真实数据）</span>　Doll &amp; Hill 1950 年伦敦病例对照研究（BMJ 1950;2:739）：
       <table>
-        <tr><th></th><th>肺癌（病例）</th><th>健康（对照）</th></tr>
-        <tr><td>吸烟</td><td class="num">90 (a)</td><td class="num">50 (b)</td></tr>
-        <tr><td>不吸烟</td><td class="num">10 (c)</td><td class="num">50 (d)</td></tr>
+        <tr><th></th><th>肺癌（病例）</th><th>非癌对照</th></tr>
+        <tr><td>吸烟</td><td class="num">647 (a)</td><td class="num">622 (b)</td></tr>
+        <tr><td>不吸烟</td><td class="num">2 (c)</td><td class="num">27 (d)</td></tr>
       </table>
-      <span class="num">OR = (90×50) ÷ (10×50) = 9</span>：肺癌患者中「吸烟者：不吸烟者」的比值是健康人的 9 倍。</div>
+      <span class="num">OR = (647×27) ÷ (622×2) ≈ 14</span>。649 名肺癌患者中只有 2 人不吸烟——这张表是流行病学史上被引用最多的 2×2。</div>
     <div class="misread"><span class="tag">常见误读</span>　把 OR 直接当 RR 读。若结局常见（如感冒），OR=9 对应的真实 RR 远小于 9。读到 OR 时先问：结局罕见吗？研究是什么设计？</div>
   </div>
 
@@ -258,14 +258,14 @@
   <div class="card term">
     <h3><span class="abbr">CI</span> 置信区间 <span class="en">Confidence Interval</span></h3>
     <p class="def">对效应真值范围的估计。95% CI 的通俗读法：<strong>与当前数据兼容的真值范围</strong>。区间越窄估计越精确；对 RR/OR/HR，<strong>CI 不跨 1</strong> 即关联显著；对差值（ARR/SMD），CI 不跨 0 即显著。</p>
-    <div class="example"><span class="tag">吸烟案例</span>　「当前吸烟 vs 不吸烟，肺癌 RR = 12.0（95% CI 10.1–14.2）」：真值大概率在 10–14 倍之间——即使取下限 10 倍，依然是极强关联。这正是不确定但结论稳固的典范。</div>
+    <div class="example"><span class="tag">吸烟案例（句式示例，数值为教学构造）</span>　「当前吸烟 vs 不吸烟，肺癌 RR = 12.0（95% CI 10.1–14.2）」：真值大概率在 10–14 倍之间——即使取下限 10 倍，依然是极强关联。这正是不确定但结论稳固的典范。</div>
     <div class="misread"><span class="tag">常见误读</span>　① 把 95% CI 读成「真值有 95% 概率落在此区间」（频率学派的禁忌表述）；② CI 跨 1 就断言「无关联」——只能说「未证明关联」，可能只是样本不足（CI 很宽）。</div>
   </div>
 
   <div class="card term">
     <h3><span class="abbr">P</span> P 值 <span class="en">P-value</span></h3>
     <p class="def">假设「暴露与结局无关」为真时，观察到当前数据（或更极端数据）的概率。<strong>p &lt; 0.05 只是「与无关联不相容」的证据，不是效应大小的度量</strong>。</p>
-    <div class="example"><span class="tag">吸烟案例</span>　Doll &amp; Hill 1950 年伦敦病例对照研究：649 例肺癌 vs 649 对照，吸烟 OR ≈ 2.7（此处教学近似），p 远小于 0.001——但真正说服世界的不是 p 值，而是效应量之大 + 后续 50 年队列 + 各国重复的一致性。</div>
+    <div class="example"><span class="tag">吸烟案例（真实数据）</span>　Doll &amp; Hill 1950 年伦敦病例对照（649 例 vs 649 对照）：OR ≈ 14，p 远小于 0.001——但真正说服世界的不是 p 值，而是效应量之大 + 后续 50 年前瞻队列 + 各国独立重复出的一致性。</div>
     <div class="misread"><span class="tag">常见误读</span>　p = 0.049 与 p = 0.051 没有本质差别；p 值不表示「结论为真的概率」；大样本下微不足道的差异也能 p &lt; 0.001（看效应量和 CI，不要只看星号）。</div>
   </div>
 </section>
