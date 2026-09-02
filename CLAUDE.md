@@ -43,9 +43,10 @@ GalenQ.sln
 ├── GalenQ.MCP/                         # AOT MCP 服务器 (ModelContextProtocol SDK)
 ├── GalenQ.Tests/                       # xUnit 测试（按 Service 分文件 + Transformation/）
 ├── SkillTemplate/                      # Agent Skill 模板
-│   ├── biomed-qa/                      # 快速问答工作流（ref → ../ref 目录符号链接）
+│   ├── biomed-qa/                      # 快速问答工作流（ref、glossary → ../同名目录 符号链接）
 │   ├── evidence-based-medicine-research/
-│   └── ref/                            # 唯一源：所有数据库参考文档（两 skill 的 ref 链接到此）
+│   ├── ref/                            # 唯一源：所有数据库参考文档（两 skill 的 ref 链接到此）
+│   └── glossary/                       # 唯一源：术语表等静态资源（epidemiology.html）
 ├── Publish.ps1
 ├── Directory.Build.props               # 版本号唯一来源
 └── README.md / README.zh-CN.md / README.fr.md / LICENSE

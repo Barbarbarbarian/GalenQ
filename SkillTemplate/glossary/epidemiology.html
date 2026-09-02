@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>流行病学与统计术语速查 — 以吸烟与健康为例</title>
+<style>
+  :root {
+    --bg: #faf9f7;
+    --card: #ffffff;
+    --ink: #1f2933;
+    --muted: #52606d;
+    --accent: #0f6b5c;
+    --accent-soft: #e6f2ef;
+    --warn: #b34a00;
+    --warn-soft: #fdf0e7;
+    --example: #f0f6ff;
+    --example-border: #b5d1f0;
+    --line: #e4e7eb;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14181c;
+      --card: #1d2329;
+      --ink: #e6e9ec;
+      --muted: #9aa5b1;
+      --accent: #4fd1b5;
+      --accent-soft: #173832;
+      --warn: #ffb37a;
+      --warn-soft: #3a2a1a;
+      --example: #1a2634;
+      --example-border: #2f4a66;
+      --line: #2b333b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    line-height: 1.7;
+    font-size: 16px;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
+
+  header.hero {
+    background: linear-gradient(135deg, var(--accent) 0%, #0a4a7a 100%);
+    color: #fff;
+    padding: 2.2rem 1rem 1.8rem;
+    text-align: center;
+  }
+  header.hero h1 { margin: 0 0 .4rem; font-size: clamp(1.3rem, 4vw, 2rem); }
+  header.hero p { margin: .2rem 0; opacity: .92; font-size: .95rem; }
+
+  .search-box {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg);
+    padding: .7rem 0;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 1.2rem;
+  }
+  .search-box input {
+    width: 100%;
+    padding: .65rem .9rem;
+    font-size: 1rem;
+    border: 2px solid var(--accent);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--ink);
+    outline: none;
+  }
+  .search-box input:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  details.toc { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem 1rem; margin-bottom: 1.6rem; }
+  details.toc summary { cursor: pointer; font-weight: 600; }
+  details.toc ul { columns: 2; column-gap: 2rem; padding-left: 1.2rem; margin: .5rem 0 .2rem; }
+  @media (max-width: 600px) { details.toc ul { columns: 1; } }
+  details.toc a { color: var(--accent); text-decoration: none; }
+  details.toc a:hover { text-decoration: underline; }
+
+  section { margin-bottom: 2.4rem; }
+  section > h2 {
+    font-size: 1.25rem;
+    border-left: 5px solid var(--accent);
+    padding-left: .6rem;
+    margin: 0 0 1rem;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem 1.2rem;
+    margin-bottom: 1rem;
+  }
+  .card h3 { margin: 0 0 .3rem; font-size: 1.08rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
+  .card h3 .abbr {
+    display: inline-block;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-radius: 6px;
+    padding: 0 .5rem;
+    font-family: Consolas, monospace;
+    font-weight: 700;
+  }
+  .card h3 .en { color: var(--muted); font-size: .85rem; font-weight: 400; }
+  .def { margin: .3rem 0 .6rem; }
+  .formula {
+    font-family: Consolas, "Courier New", monospace;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-radius: 6px;
+    padding: .15rem .5rem;
+    font-size: .95rem;
+    display: inline-block;
+    margin: .1rem 0 .5rem;
+  }
+  .example {
+    background: var(--example);
+    border-left: 4px solid var(--example-border);
+    border-radius: 0 8px 8px 0;
+    padding: .6rem .9rem;
+    margin: .6rem 0;
+    font-size: .95rem;
+  }
+  .example .tag { font-weight: 700; color: var(--accent); }
+  .misread {
+    background: var(--warn-soft);
+    border-left: 4px solid var(--warn);
+    border-radius: 0 8px 8px 0;
+    padding: .6rem .9rem;
+    margin: .6rem 0;
+    font-size: .95rem;
+  }
+  .misread .tag { font-weight: 700; color: var(--warn); }
+
+  table { width: 100%; border-collapse: collapse; background: var(--card); font-size: .93rem; margin: .8rem 0; }
+  th, td { border: 1px solid var(--line); padding: .5rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--accent-soft); color: var(--accent); }
+  .num { font-family: Consolas, monospace; white-space: nowrap; }
+
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+  .hidden { display: none !important; }
+  .no-match { text-align: center; color: var(--muted); padding: 2rem 0; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <h1>流行病学与统计术语速查</h1>
+  <p>以「吸烟与健康」——流行病学教科书级案例——贯穿全部示例</p>
+  <p style="font-size:.85rem;opacity:.8;">Doll &amp; Hill 英国医生研究（1951–2001）· NLST 低剂量 CT 筛查试验 · Bradford Hill 因果准则</p>
+</header>
+
+<div class="wrap">
+
+<div class="search-box">
+  <input id="filter" type="search" placeholder="输入术语筛选：如 OR、置信区间、灵敏度、NNT……" autocomplete="off">
+</div>
+
+<details class="toc" open>
+  <summary>目录</summary>
+  <ul>
+    <li><a href="#association">一、关联强度度量：RR · OR · HR</a></li>
+    <li><a href="#absolute">二、风险的绝对度量：ARR · NNT · 患病率/发病率</a></li>
+    <li><a href="#inference">三、统计推断：置信区间 · P 值</a></li>
+    <li><a href="#diagnosis">四、诊断四元组：灵敏度 · 特异度 · PPV · NPV</a></li>
+    <li><a href="#meta">五、荟萃分析：I² · SMD</a></li>
+    <li><a href="#causation">六、相关 ≠ 因果：混杂 · 偏倚 · Bradford Hill 准则</a></li>
+  </ul>
+</details>
+
+<section id="association">
+  <h2>一、关联强度度量</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">RR</span> 相对危险度 <span class="en">Relative Risk / Risk Ratio</span></h3>
+    <p class="def">暴露组与非暴露组<strong>发生某结局的概率之比</strong>。来自队列研究（前瞻追踪人群）。RR = 1 无关联；&gt; 1 危险因素；&lt; 1 保护因素。</p>
+    <span class="formula">RR = 暴露组发病率 ÷ 非暴露组发病率</span>
+    <div class="example"><span class="tag">吸烟案例</span>　英国医生研究追踪 50 年：重度吸烟者肺癌年死亡率约 <span class="num">120/10万</span>，不吸烟者约 <span class="num">10/10万</span> → <span class="num">RR = 12</span>。解读：重度吸烟者死于肺癌的概率是不吸烟者的 12 倍。</div>
+    <div class="misread"><span class="tag">常见误读</span>　"RR = 12" 不代表「绝对风险很高」——若基线风险极低（如 0.001%），12 倍后也只是 0.012%。相对数必须结合绝对风险（见 ARR）一起读。另注意：RR 只能由队列研究/随机试验直接计算，病例对照研究算不出 RR。</div>
+  </div>
+
+  <div class="card term">
+    <h3><span class="abbr">OR</span> 比值比 <span class="en">Odds Ratio</span></h3>
+    <p class="def">暴露组与非暴露组<strong>发生结局的比值（odds）之比</strong>。是病例对照研究、Logistic 回归的标配效应量。结局罕见时 OR ≈ RR；结局常见时 OR 会系统性夸大关联。</p>
+    <span class="formula">OR = (病例组暴露比数) ÷ (对照组暴露比数) = ad ÷ bc</span>
+    <div class="example"><span class="tag">吸烟案例</span>　经典病例对照设计：100 名肺癌患者中 90 人吸烟，100 名健康对照中 50 人吸烟。
+      <table>
+        <tr><th></th><th>肺癌（病例）</th><th>健康（对照）</th></tr>
+        <tr><td>吸烟</td><td class="num">90 (a)</td><td class="num">50 (b)</td></tr>
+        <tr><td>不吸烟</td><td class="num">10 (c)</td><td class="num">50 (d)</td></tr>
+      </table>
+      <span class="num">OR = (90×50) ÷ (10×50) = 9</span>：肺癌患者中「吸烟者：不吸烟者」的比值是健康人的 9 倍。</div>
+    <div class="misread"><span class="tag">常见误读</span>　把 OR 直接当 RR 读。若结局常见（如感冒），OR=9 对应的真实 RR 远小于 9。读到 OR 时先问：结局罕见吗？研究是什么设计？</div>
+  </div>
+
+  <div class="card term">
+    <h3><span class="abbr">HR</span> 风险比 / 风险率比 <span class="en">Hazard Ratio</span></h3>
+    <p class="def">随访研究中任意时点<strong>瞬时发生结局风险之比</strong>（Cox 回归的效应量）。与 RR 的区别：HR 考虑了「到事件发生为止的时间」，不只是「最终发不发生」。</p>
+    <div class="example"><span class="tag">吸烟案例</span>　英国医生研究 40 年随访：吸烟者全因死亡 HR ≈ <span class="num">2–3</span>（依吸烟量），且中位生存期缩短约 10 年。解读：任意时刻，吸烟者的死亡「速度」约为不吸烟者的 2–3 倍。</div>
+    <div class="misread"><span class="tag">常见误读</span>　HR = 2 不代表「最终两倍的人死亡」，而是风险率的持续比值；它依赖随访期内风险的分布，超长随访时总累积风险的比值可能低于 HR。</div>
+  </div>
+
+  <div class="card">
+    <h3 style="font-size:1rem;">三兄弟对比</h3>
+    <table>
+      <tr><th></th><th>RR</th><th>OR</th><th>HR</th></tr>
+      <tr><td>适用研究</td><td>队列 / 随机试验</td><td>病例对照 / Logistic 回归</td><td>生存分析（Cox）</td></tr>
+      <tr><td>回答的问题</td><td>概率的比</td><td>比数的比</td><td>任一时刻风险率的比</td></tr>
+      <tr><td>结局常见时</td><td>—</td><td>夸大 RR</td><td>≈ RR（比例风险假设下）</td></tr>
+      <tr><td>= 1 意味着</td><td colspan="3">无关联（可信区间是否跨 1 是显著性判断标准，见下）</td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="absolute">
+  <h2>二、风险的绝对度量</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">ARR</span> 绝对风险降低 <span class="en">Absolute Risk Reduction</span></h3>
+    <p class="def">干预组与对照组结局概率的<strong>绝对差值</strong>。相对度量回答「多少倍」，绝对度量回答「实际上多（少）多少人」，两者必须一起报告。</p>
+    <span class="formula">ARR = 对照组风险 − 干预组风险</span>
+    <div class="example"><span class="tag">戒烟案例（教学近似值）</span>　持续吸烟者 30 年肺癌累积风险约 <span class="num">15%</span>，40 岁前戒烟者降至约 <span class="num">5%</span> → <span class="num">ARR = 10%</span>：每 100 名戒烟者中约少 10 例肺癌。</div>
+    <div class="misread"><span class="tag">常见误读</span>　「RR 降低 66%」的戒烟宣传（5%÷15%）听感远大于 ARR 的 10%——两种说法描述同一件事。读文献时永远先找基线风险。</div>
+  </div>
+
+  <div class="card term">
+    <h3><span class="abbr">NNT</span> 需治疗人数 <span class="en">Number Needed to Treat</span></h3>
+    <p class="def">为预防 1 例不良结局<strong>需要治疗/干预多少人</strong>，是 ARR 的倒数。NNT 越小干预越「划算」，它把统计效应翻译成临床实践的成本语言。</p>
+    <span class="formula">NNT = 1 ÷ ARR</span>
+    <div class="example"><span class="tag">戒烟案例</span>　上例 ARR = 10% → <span class="num">NNT = 10</span>：成功帮助约 10 人戒烟（并维持），可期望预防 1 例肺癌。对比：降压药一级预防心血管事件的 NNT 常在 100–400，戒烟是公共卫生中 NNT 最小的干预之一。</div>
+    <div class="misread"><span class="tag">常见误读</span>　NNT 依赖随访时长与基线风险，跨研究不可直接比较；伤害方向对应 NNH（需伤害人数）。</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card term">
+      <h3><span class="abbr">患病率</span> <span class="en">Prevalence</span></h3>
+      <p class="def">某时点<strong>现存</strong>病例占人口的比例（存量）。COPD 在 40 岁以上中国人群患病率约 <span class="num">8–13%</span>，其中吸烟是主因。</p>
+    </div>
+    <div class="card term">
+      <h3><span class="abbr">发病率</span> <span class="en">Incidence</span></h3>
+      <p class="def">一段时间内<strong>新发</strong>病例的比例（流量）。计算 RR/OR 的分母用的是发病率，不是患病率——慢性病高患病率 + 低发病率可以同时成立。</p>
+    </div>
+  </div>
+</section>
+
+<section id="inference">
+  <h2>三、统计推断</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">CI</span> 置信区间 <span class="en">Confidence Interval</span></h3>
+    <p class="def">对效应真值范围的估计。95% CI 的通俗读法：<strong>与当前数据兼容的真值范围</strong>。区间越窄估计越精确；对 RR/OR/HR，<strong>CI 不跨 1</strong> 即关联显著；对差值（ARR/SMD），CI 不跨 0 即显著。</p>
+    <div class="example"><span class="tag">吸烟案例</span>　「当前吸烟 vs 不吸烟，肺癌 RR = 12.0（95% CI 10.1–14.2）」：真值大概率在 10–14 倍之间——即使取下限 10 倍，依然是极强关联。这正是不确定但结论稳固的典范。</div>
+    <div class="misread"><span class="tag">常见误读</span>　① 把 95% CI 读成「真值有 95% 概率落在此区间」（频率学派的禁忌表述）；② CI 跨 1 就断言「无关联」——只能说「未证明关联」，可能只是样本不足（CI 很宽）。</div>
+  </div>
+
+  <div class="card term">
+    <h3><span class="abbr">P</span> P 值 <span class="en">P-value</span></h3>
+    <p class="def">假设「暴露与结局无关」为真时，观察到当前数据（或更极端数据）的概率。<strong>p &lt; 0.05 只是「与无关联不相容」的证据，不是效应大小的度量</strong>。</p>
+    <div class="example"><span class="tag">吸烟案例</span>　Doll &amp; Hill 1950 年伦敦病例对照研究：649 例肺癌 vs 649 对照，吸烟 OR ≈ 2.7（此处教学近似），p 远小于 0.001——但真正说服世界的不是 p 值，而是效应量之大 + 后续 50 年队列 + 各国重复的一致性。</div>
+    <div class="misread"><span class="tag">常见误读</span>　p = 0.049 与 p = 0.051 没有本质差别；p 值不表示「结论为真的概率」；大样本下微不足道的差异也能 p &lt; 0.001（看效应量和 CI，不要只看星号）。</div>
+  </div>
+</section>
+
+<section id="diagnosis">
+  <h2>四、诊断四元组</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">Se/Sp/PPV/NPV</span> 灵敏度 · 特异度 · 阳性/阴性预测值</h3>
+    <p class="def"><strong>灵敏度</strong>（Sensitivity）：真患者中检测阳性的比例（漏诊率 = 1 − Se）。<strong>特异度</strong>（Specificity）：健康者中检测阴性的比例（误诊率 = 1 − Sp）。<strong>PPV</strong>：阳性结果中真患者的比例；<strong>NPV</strong>：阴性结果中真健康的比例。前两者是检测的固有属性；后两者<strong>随患病率变化</strong>。</p>
+    <div class="example"><span class="tag">吸烟筛查案例（NLST 试验）</span>　重度吸烟者（55–74 岁、30 包年）年度低剂量 CT 筛查肺癌：灵敏度 ≈ <span class="num">94%</span>，特异度 ≈ <span class="num">73%</span>，但 PPV 仅 ≈ <span class="num">3.8%</span>——即每 100 个 CT 阳性里只有约 4 个真是肺癌，其余是假阳性结节。同一检测用于普通人群（患病率低得多）PPV 还会更低。这也是为什么筛查只推荐高危人群。</div>
+    <div class="misread"><span class="tag">常见误读</span>　「灵敏度 94% + 阳性」≠「94% 概率得癌」——那是把 Se 和 PPV 混为一谈（检察官谬误的医学版）。PPV 取决于你筛查的人群有多高的患病率。</div>
+  </div>
+</section>
+
+<section id="meta">
+  <h2>五、荟萃分析</h2>
+
+  <div class="grid2">
+    <div class="card term">
+      <h3><span class="abbr">I²</span> 异质性指数</h3>
+      <p class="def">各研究间结果不一致的程度：<span class="num">25/50/75%</span> 约对应低/中/高异质性。I² 高说明「平均效应」掩盖了真实差异，应查亚组与原因。</p>
+      <div class="example"><span class="tag">吸烟案例</span>　「戒烟对 COPD 死亡率的效应」荟萃中，若不同国家研究 I² = 70%，平均 RR 不能直接外推——人群基线医疗差异可能是来源。</div>
+    </div>
+    <div class="card term">
+      <h3><span class="abbr">SMD</span> 标准化均差</h3>
+      <p class="def">不同量表测量的连续变量合并时的效应量（Hedges' g 等）。<span class="num">0.2/0.5/0.8</span> 约对应小/中/大效应（Cohen 规则，仅供粗估）。</p>
+      <div class="example"><span class="tag">吸烟案例</span>　产前吸烟暴露对新生儿出生体重的效应：SMD ≈ −0.2 ~ −0.3（小-中等），但出生体重以克计时对应数百克——SMD 的大小还需换回原单位解读。</div>
+    </div>
+  </div>
+</section>
+
+<section id="causation">
+  <h2>六、相关 ≠ 因果</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">混杂</span> <span class="en">Confounding</span></h3>
+    <p class="def">第三变量同时影响暴露与结局，制造虚假关联或掩盖真实关联。</p>
+    <div class="example"><span class="tag">经典辩题</span>　R.A. Fisher（现代统计学奠基人、烟民）当年反对「吸烟致肺癌」的核心论点：可能存在共同遗传倾向——既让人爱吸烟，又让人易患肺癌（混杂假设）。这个假说当时无法直接排除，正是它逼出了更严格的因果论证工具。现代做法：随机化、分层/匹配、多变量调整、孟德尔随机化（用基因变异当工具变量）。</div>
+  </div>
+
+  <div class="card term">
+    <h3><span class="abbr">偏倚</span> <span class="en">Bias</span></h3>
+    <p class="def">系统性误差。两大类：<strong>选择偏倚</strong>（样本不代表目标人群——只调查住院病人）、<strong>信息偏倚</strong>（测量不准且与暴露相关——回忆偏倚：病例组更努力回忆吸烟史）。偏倚靠设计预防，不像抽样误差能靠加大样本消除。</p>
+  </div>
+
+  <div class="card term">
+    <h3><span class="abbr">Bradford Hill</span> 因果推断九准则（1965）</h3>
+    <p class="def">从吸烟-肺癌大辩论中诞生的因果清单，至今是流行病学因果论证的通用框架：</p>
+    <table>
+      <tr><th>准则</th><th>吸烟 → 肺癌中的体现</th></tr>
+      <tr><td>关联强度</td><td>RR 达 10–30 倍，远超混杂可解释范围</td></tr>
+      <tr><td>一致性</td><td>多国、多种设计独立重复出同一方向</td></tr>
+      <tr><td>特异性</td><td>吸烟对肺癌的效应远强于对其他多数疾病</td></tr>
+      <tr><td>时序性</td><td>吸烟在先，发病在后（必要条件）</td></tr>
+      <tr><td>生物学梯度</td><td>剂量-反应：吸烟量越大、年限越长，风险越高</td></tr>
+      <tr><td>生物学合理性</td><td>烟雾致癌物（苯并芘等）直接作用于支气管上皮</td></tr>
+      <tr><td>实验证据</td><td>戒烟后风险显著下降；动物涂焦油致瘤</td></tr>
+      <tr><td>一致性（连贯性）</td><td>与病理学、化学知识不矛盾</td></tr>
+      <tr><td>类比</td><td>类似暴露（放射、石棉）同样致肺癌</td></tr>
+    </table>
+    <p class="def" style="margin-top:.5rem;">1964 年美国卫生总监报告正是以此框架正式判定吸烟致肺癌——<strong>这份清单是「从相关到因果」的路线图，也是本页所有度量最终服务的目标</strong>。</p>
+  </div>
+</section>
+
+<p class="no-match hidden" id="noMatch">没有匹配的术语 —— 试试别的关键词？</p>
+
+<footer>
+  <p><strong>案例来源</strong>：Doll &amp; Hill, British Doctors Study（1951–2001 四十年/五十年随访报告）；NLST（National Lung Screening Trial, NEJM 2011）；Hill, "The Environment and Disease: Association or Causation?" (1965)。文中部分数字为教学近似值，以原文献为准。</p>
+  <p>本页由 GalenQ skill 提供：阅读 agent 生成的循证摘要时，遇到 OR/RR/HR/CI/NNT 等术语可回到此页查对解释与常见误读。</p>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  var input = document.getElementById('filter');
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.term'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll('section'));
+  var toc = document.querySelector('details.toc');
+  var noMatch = document.getElementById('noMatch');
+
+  input.addEventListener('input', function () {
+    var q = input.value.trim().toLowerCase();
+    var anyVisible = false;
+    cards.forEach(function (card) {
+      var text = card.textContent.toLowerCase();
+      var hit = !q || text.indexOf(q) !== -1;
+      card.classList.toggle('hidden', !hit);
+      if (hit) anyVisible = true;
+    });
+    // Non-term cards (comparison tables) follow their section's terms
+    sections.forEach(function (sec) {
+      var secTerms = sec.querySelectorAll('.term');
+      var secHit = Array.prototype.some.call(secTerms, function (t) { return !t.classList.contains('hidden'); });
+      var plainCards = sec.querySelectorAll('.card:not(.term)');
+      Array.prototype.forEach.call(plainCards, function (pc) {
+        pc.classList.toggle('hidden', !!q && !secHit);
+      });
+      sec.classList.toggle('hidden', !!q && !secHit);
+    });
+    noMatch.classList.toggle('hidden', anyVisible || !q);
+    if (q) toc.setAttribute('open', '');
+  });
+})();
+</script>
+
+</body>
+</html>

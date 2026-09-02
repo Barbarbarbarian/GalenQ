@@ -164,6 +164,14 @@ if ($successCount -gt 0) {
                     New-Item -ItemType Directory -Path $destRefDir -Force | Out-Null
                     Copy-Item "$skillRefDir/*" $destRefDir -Recurse -Force
                 }
+
+                # 术语表等静态资源（glossary/ → ../glossary 目录符号链接，与 ref 同模式）
+                $skillGlossaryDir = Join-Path $_.FullName "glossary"
+                if (Test-Path $skillGlossaryDir) {
+                    $destGlossaryDir = Join-Path $skillDir "glossary"
+                    New-Item -ItemType Directory -Path $destGlossaryDir -Force | Out-Null
+                    Copy-Item "$skillGlossaryDir/*" $destGlossaryDir -Recurse -Force
+                }
             }
         }
 
