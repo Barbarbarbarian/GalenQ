@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -197,11 +198,14 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
-        var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}). Check network or rate limits; retry or switch database.";
+        var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}).";
+        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
+        var hint = BuildFallbackHint(db, query, throttled);
         Console.Error.WriteLine(msg);
+        Console.Error.WriteLine(hint);
         if (verbose)
             Console.Error.WriteLine(ex);
-        PrintJsonError(json, msg, ExitNetwork);
+        PrintJsonError(json, msg, ExitNetwork, hint);
         return ExitNetwork;
     }
 
@@ -361,32 +365,46 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     }
 
     var fetched = new List<Article>();
-    foreach (var pid in allIds)
+    try
     {
-        var article = await service.FetchArticleAsync(pid);
-        if (article is null)
+        foreach (var pid in allIds)
         {
-            Console.Error.WriteLine($"Article not found: {pid}");
-            continue;
+            var article = await service.FetchArticleAsync(pid);
+            if (article is null)
+            {
+                Console.Error.WriteLine($"Article not found: {pid}");
+                continue;
+            }
+            fetched.Add(article);
+
+            if (json)
+                continue;
+
+            Console.WriteLine($"--- {article.Pmid ?? article.Id} ---");
+            Console.WriteLine($"Title: {article.Title}{RetractionMarker(article)}");
+            if (article.Authors.Length > 0)
+                Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
+            if (article.Journal is not null)
+                Console.WriteLine($"Journal: {article.Journal}");
+            if (article.PublicationDate is not null)
+                Console.WriteLine($"Date: {article.PublicationDate}");
+            if (article.Doi is not null)
+                Console.WriteLine($"DOI: {article.Doi}");
+            if (article.Abstract is not null)
+                Console.WriteLine($"\nAbstract:\n{TruncateAbstract(article.Abstract, maxAbstractChars)}");
+            Console.WriteLine();
         }
-        fetched.Add(article);
-
-        if (json)
-            continue;
-
-        Console.WriteLine($"--- {article.Pmid ?? article.Id} ---");
-        Console.WriteLine($"Title: {article.Title}{RetractionMarker(article)}");
-        if (article.Authors.Length > 0)
-            Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
-        if (article.Journal is not null)
-            Console.WriteLine($"Journal: {article.Journal}");
-        if (article.PublicationDate is not null)
-            Console.WriteLine($"Date: {article.PublicationDate}");
-        if (article.Doi is not null)
-            Console.WriteLine($"DOI: {article.Doi}");
-        if (article.Abstract is not null)
-            Console.WriteLine($"\nAbstract:\n{TruncateAbstract(article.Abstract, maxAbstractChars)}");
-        Console.WriteLine();
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        // Same semantic exit code and fallback guidance as search (was: generic exit 1).
+        var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}).";
+        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
+        var hint = BuildFallbackHint(db, string.Join(",", allIds.Take(1)), throttled);
+        Console.Error.WriteLine(msg);
+        Console.Error.WriteLine(hint);
+        PrintJsonError(json, msg, 2, hint);
+        return 2;
     }
 
     if (json)
@@ -470,13 +488,47 @@ static List<string> SplitNames(string? raw)
     return raw.Split(delim, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
 }
 
-static void PrintJsonError(bool json, string message, int exitCode)
+// Actionable fallbacks for the network/rate-limit failure path: wait-and-retry, switch database
+// (copy-pasteable), or let the AGENT use its own web tools on the database's browsable interface —
+// GalenQ is not the only route to the data.
+static string BuildFallbackHint(string db, string query, bool throttled)
+{
+    var head = throttled
+        ? "Rate-limited by the server (429/503) — usually a transient, IP-based window, not a query problem."
+        : "Network-level failure.";
+    return $"""
+        {head} Fallback options:
+          1. Wait and retry — rate-limit windows typically clear within minutes.
+          2. Switch database: galenq search {FallbackDatabase(db)} "{query}"
+          3. Agents: fetch the database directly with your browser/web-search/HTTP tools:
+             {WebUiUrl(db, query)}
+        """;
+}
+
+// A URL the agent's non-GalenQ tools can consume: browsable HTML search pages, or (openalex)
+// the API endpoint itself — directly fetchable as JSON.
+static string WebUiUrl(string db, string query)
+{
+    var q = Uri.EscapeDataString(query);
+    return db.ToLowerInvariant() switch
+    {
+        "pubmed" => $"https://pubmed.ncbi.nlm.nih.gov/?term={q}",
+        "europepmc" => $"https://europepmc.org/search?query={q}",
+        "clinicaltrials" => $"https://clinicaltrials.gov/search?term={q}",
+        "openalex" => $"https://api.openalex.org/works?search={q}",
+        "arxiv" => $"https://arxiv.org/search/?query={q}&searchtype=all",
+        _ => $"https://www.google.com/search?q={q}",
+    };
+}
+
+static void PrintJsonError(bool json, string message, int exitCode, string? hint = null)
 {
     if (!json) return;
     Console.WriteLine(JsonSerializer.Serialize(new JsonErrorOutput
     {
         Error = message,
         ExitCode = exitCode,
+        Hint = hint,
     }, CliJsonContext.Default.JsonErrorOutput));
 }
 
@@ -571,6 +623,9 @@ public sealed class JsonErrorOutput
 {
     [JsonPropertyName("error")] public string Error { get; init; } = "";
     [JsonPropertyName("exit_code")] public int ExitCode { get; init; }
+
+    /// <summary>Actionable fallbacks (wait/switch database/agent web tools) on network failures.</summary>
+    [JsonPropertyName("hint")] public string? Hint { get; init; }
 }
 
 public sealed class JsonArticle
