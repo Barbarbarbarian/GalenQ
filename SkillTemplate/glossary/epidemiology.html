@@ -186,12 +186,13 @@
   <summary>目录</summary>
   <ul>
     <li><a href="#howto">〇、五问读数法（入口）</a></li>
-    <li><a href="#association">一、关联强度度量：RR · OR · HR</a></li>
-    <li><a href="#absolute">二、风险的绝对度量：ARR · NNT · 患病率/发病率</a></li>
-    <li><a href="#inference">三、统计推断：置信区间 · P 值</a></li>
-    <li><a href="#diagnosis">四、诊断四元组：灵敏度 · 特异度 · PPV · NPV</a></li>
-    <li><a href="#meta">五、证据综合与强度：I² · SMD · 证据金字塔 · GRADE</a></li>
-    <li><a href="#causation">六、相关 ≠ 因果：RCT 与研究设计 · 混杂 · 偏倚 · Bradford Hill 准则</a></li>
+    <li><a href="#design">一、研究设计：RCT · 队列 · 病例对照 · 横断面</a></li>
+    <li><a href="#association">二、关联强度度量：RR · OR · HR</a></li>
+    <li><a href="#absolute">三、风险的绝对度量：ARR · NNT · 患病率/发病率</a></li>
+    <li><a href="#inference">四、统计推断：置信区间 · P 值</a></li>
+    <li><a href="#diagnosis">五、诊断四元组：灵敏度 · 特异度 · PPV · NPV</a></li>
+    <li><a href="#meta">六、证据综合与强度：I² · SMD · 证据金字塔 · GRADE</a></li>
+    <li><a href="#causation">七、相关 ≠ 因果：混杂 · 偏倚 · Bradford Hill 准则</a></li>
   </ul>
 </details>
 
@@ -203,18 +204,37 @@
     <p class="def">每问链到对应章节——这五问的<strong>顺序</strong>就是证据的解剖顺序，比任何单个术语都重要：</p>
     <table>
       <tr><th>#</th><th>问什么</th><th>为什么</th><th>详见</th></tr>
-      <tr><td>1</td><td><strong>什么研究设计？</strong></td><td>RCT / 队列 / 病例对照 → 决定能信到什么程度、能算什么效应量</td><td><a href="#causation">六</a></td></tr>
-      <tr><td>2</td><td><strong>什么度量？相对还是绝对？</strong></td><td>基线风险是多少——"50%"的绝对意义可能巨大也可能微不足道</td><td><a href="#association">一、二</a></td></tr>
-      <tr><td>3</td><td><strong>多精确？</strong></td><td>置信区间宽窄、是否跨 1（比值类）/ 跨 0（差值类）</td><td><a href="#inference">三</a></td></tr>
-      <tr><td>4</td><td><strong>证据多强？</strong></td><td>金字塔位置、跨层一致性、GRADE 确定性等级</td><td><a href="#meta">五</a></td></tr>
-      <tr><td>5</td><td><strong>因果了吗？</strong></td><td>时序、混杂是否排除、Hill 准则</td><td><a href="#causation">六</a></td></tr>
+      <tr><td>1</td><td><strong>什么研究设计？</strong></td><td>RCT / 队列 / 病例对照 → 决定能信到什么程度、能算什么效应量</td><td><a href="#design">一</a></td></tr>
+      <tr><td>2</td><td><strong>什么度量？相对还是绝对？</strong></td><td>基线风险是多少——"50%"的绝对意义可能巨大也可能微不足道</td><td><a href="#association">二、三</a></td></tr>
+      <tr><td>3</td><td><strong>多精确？</strong></td><td>置信区间宽窄、是否跨 1（比值类）/ 跨 0（差值类）</td><td><a href="#inference">四</a></td></tr>
+      <tr><td>4</td><td><strong>证据多强？</strong></td><td>金字塔位置、跨层一致性、GRADE 确定性等级</td><td><a href="#meta">六</a></td></tr>
+      <tr><td>5</td><td><strong>因果了吗？</strong></td><td>时序、混杂是否排除、Hill 准则</td><td><a href="#causation">七</a></td></tr>
     </table>
     <div class="example"><span class="tag">吸烟案例一句话贯穿</span>　英国医生研究（队列，问题①）给出 RR ≈ 25（问题②），CI 远离 1（③），多国多层收敛（④），Hill 准则全绿（⑤）——这就是为什么「吸烟致肺癌」成为教科书答案。</div>
   </div>
 </section>
 
+<section id="design">
+  <h2>一、研究设计：RCT · 队列 · 病例对照 · 横断面</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">RCT</span> 随机对照试验 <span class="en">Randomized Controlled Trial</span></h3>
+    <p class="def">将受试者<strong>随机分配</strong>到干预组与对照组。随机化的魔力：已知与未知的混杂因素在组间期望均衡，因此组间差异可以直接归因于干预——<strong>唯一能直接支撑因果结论的设计</strong>，证据等级金字塔的顶端。</p>
+    <table>
+      <tr><th>研究设计</th><th>怎么做</th><th>能算什么效应量</th></tr>
+      <tr><td>RCT（随机对照）</td><td>随机分组 + 干预 + 前瞻随访</td><td>RR / ARR / NNT / HR（因果解释）</td></tr>
+      <tr><td>队列研究</td><td>按暴露自然分组，前瞻追踪结局</td><td>RR / HR（因果解释需排除混杂）</td></tr>
+      <tr><td>病例对照</td><td>先选结局（病/非病），回看暴露</td><td>只能算 OR（罕见结局时 ≈ RR）</td></tr>
+      <tr><td>横断面研究</td><td>同一时点测量暴露与结局</td><td>患病率 OR（无时序，只有关联）</td></tr>
+    </table>
+    <div class="example"><span class="tag">吸烟案例的两个 RCT</span>　① 为什么吸烟-肺癌的因果确立花了 15 年？因为<strong>不能随机分配人去吸烟</strong>（伦理）——只能靠队列 + 病例对照 + Hill 准则（见第七节）拼出因果。② 但「对吸烟者做什么有用」可以做 RCT：NLST 就是 RCT——53,000 余名重度吸烟者<strong>随机</strong>分配到低剂量 CT 或胸片筛查组，肺癌死亡率降低 20%（第五节筛查数据即来自此）。</div>
+    <div class="misread"><span class="tag">常见误读</span>　①「没有 RCT 就没有证据」——吸烟-肺癌从未有 RCT，却是科学史上最确定的因果结论之一；② RCT 结论不自动外推到你关心的人群（纳入标准常比真实患者窄得多——NLST 只针对 55–74 岁重度吸烟者，不适用于普通人群筛查）。</div>
+  </div>
+
+</section>
+
 <section id="association">
-  <h2>一、关联强度度量</h2>
+  <h2>二、关联强度度量</h2>
 
   <div class="card term">
     <h3><span class="abbr">RR</span> 相对危险度 <span class="en">Relative Risk / Risk Ratio</span></h3>
@@ -258,7 +278,7 @@
 </section>
 
 <section id="absolute">
-  <h2>二、风险的绝对度量</h2>
+  <h2>三、风险的绝对度量</h2>
 
   <div class="card term">
     <h3><span class="abbr">ARR</span> 绝对风险降低 <span class="en">Absolute Risk Reduction</span></h3>
@@ -289,7 +309,7 @@
 </section>
 
 <section id="inference">
-  <h2>三、统计推断</h2>
+  <h2>四、统计推断</h2>
 
   <div class="card term">
     <h3><span class="abbr">CI</span> 置信区间 <span class="en">Confidence Interval</span></h3>
@@ -307,7 +327,7 @@
 </section>
 
 <section id="diagnosis">
-  <h2>四、诊断四元组</h2>
+  <h2>五、诊断四元组</h2>
 
   <div class="card term">
     <h3><span class="abbr">Se/Sp/PPV/NPV</span> 灵敏度 · 特异度 · 阳性/阴性预测值</h3>
@@ -318,7 +338,7 @@
 </section>
 
 <section id="meta">
-  <h2>五、证据综合与强度</h2>
+  <h2>六、证据综合与强度</h2>
 
   <div class="grid2">
     <div class="card term">
@@ -358,26 +378,12 @@
 </section>
 
 <section id="causation">
-  <h2>六、相关 ≠ 因果</h2>
-
-  <div class="card term">
-    <h3><span class="abbr">RCT</span> 随机对照试验 <span class="en">Randomized Controlled Trial</span></h3>
-    <p class="def">将受试者<strong>随机分配</strong>到干预组与对照组。随机化的魔力：已知与未知的混杂因素在组间期望均衡，因此组间差异可以直接归因于干预——<strong>唯一能直接支撑因果结论的设计</strong>，证据等级金字塔的顶端。</p>
-    <table>
-      <tr><th>研究设计</th><th>怎么做</th><th>能算什么效应量</th></tr>
-      <tr><td>RCT（随机对照）</td><td>随机分组 + 干预 + 前瞻随访</td><td>RR / ARR / NNT / HR（因果解释）</td></tr>
-      <tr><td>队列研究</td><td>按暴露自然分组，前瞻追踪结局</td><td>RR / HR（因果解释需排除混杂）</td></tr>
-      <tr><td>病例对照</td><td>先选结局（病/非病），回看暴露</td><td>只能算 OR（罕见结局时 ≈ RR）</td></tr>
-      <tr><td>横断面研究</td><td>同一时点测量暴露与结局</td><td>患病率 OR（无时序，只有关联）</td></tr>
-    </table>
-    <div class="example"><span class="tag">吸烟案例的两个 RCT</span>　① 为什么吸烟-肺癌的因果确立花了 15 年？因为<strong>不能随机分配人去吸烟</strong>（伦理）——只能靠队列 + 病例对照 + Hill 准则（见下）拼出因果。② 但「对吸烟者做什么有用」可以做 RCT：NLST 就是 RCT——53,000 余名重度吸烟者<strong>随机</strong>分配到低剂量 CT 或胸片筛查组，肺癌死亡率降低 20%（第四节筛查数据即来自此）。</div>
-    <div class="misread"><span class="tag">常见误读</span>　①「没有 RCT 就没有证据」——吸烟-肺癌从未有 RCT，却是科学史上最确定的因果结论之一；② RCT 结论不自动外推到你关心的人群（纳入标准常比真实患者窄得多——NLST 只针对 55–74 岁重度吸烟者，不适用于普通人群筛查）。</div>
-  </div>
+  <h2>七、相关 ≠ 因果</h2>
 
   <div class="card term">
     <h3><span class="abbr">混杂</span> <span class="en">Confounding</span></h3>
     <p class="def">第三变量同时影响暴露与结局，制造虚假关联或掩盖真实关联。</p>
-    <div class="example"><span class="tag">经典辩题</span>　R.A. Fisher（现代统计学奠基人、烟民）当年反对「吸烟致肺癌」的核心论点：可能存在共同遗传倾向——既让人爱吸烟，又让人易患肺癌（混杂假设）。这个假说当时无法直接排除，正是它逼出了更严格的因果论证工具。现代做法：随机化、分层/匹配、多变量调整、孟德尔随机化（用基因变异当工具变量）。</div>
+    <div class="example"><span class="tag">经典辩题</span>　R.A. Fisher（现代统计学奠基人、烟民）当年反对「吸烟致肺癌」的核心论点：可能存在共同遗传倾向——既让人爱吸烟，又让人易患肺癌（混杂假设）。这个假说当时无法直接排除，正是它逼出了更严格的因果论证工具。现代做法：随机化（即 RCT，见第一节）、分层/匹配、多变量调整、孟德尔随机化（用基因变异当工具变量）。</div>
   </div>
 
   <div class="card term">
@@ -408,7 +414,7 @@
 
 <footer>
   <p><strong>案例来源</strong>：Doll &amp; Hill, British Doctors Study（1951–2001 四十年/五十年随访报告）；NLST（National Lung Screening Trial, NEJM 2011）；Hill, "The Environment and Disease: Association or Causation?" (1965)。文中部分数字为教学近似值，以原文献为准。</p>
-  <p>本页由 GalenQ skill 提供：阅读 agent 生成的循证摘要时，遇到 OR/RR/HR/CI/NNT 等术语可回到此页查对解释与常见误读。</p>
+  <p>本页由 GalenQ skill 提供：阅读 agent 生成的循证摘要时，遇到 RCT/OR/RR/HR/CI/NNT 等术语可回到此页查对解释与常见误读。</p>
 </footer>
 
 </div>
