@@ -18,4 +18,12 @@ public class SearchRequest
     /// exclude server-side via NOT; OpenAlex filters client-side.
     /// </summary>
     public IReadOnlyList<string> ExcludedJournals { get; init; } = [];
+
+    /// <summary>OpenAlex field to scope results to (topics.field.id, any-topic semantics —
+    /// catches cross-domain work whose primary_topic belongs to the home discipline).
+    /// Comma-joined multi-values become a pipe OR. Null = no discipline filter.</summary>
+    public string? IncludeField { get; init; }
+
+    /// <summary>Field display names to exclude client-side (openalex only). Normalized exact match.</summary>
+    public IReadOnlyList<string> ExcludeFields { get; init; } = [];
 }

@@ -23,7 +23,9 @@ var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semanti
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
 var showScoreOpt = new Option<bool>("--show-score") { Description = "openalex only — print a per-result citation line (total + last 3y). No effect on pubmed/europepmc/clinicaltrials (those APIs don't return citation counts)." };
 var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ => "tiab", Description = "Field scope for unqualified terms (L1 rewrite): tiab (default, title+abstract — kills most cross-domain pollution) | title | abstract | all (legacy full-field escape hatch). Already-qualified terms ([tiab], TITLE:, ...) are never touched." };
-var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Comma-separated journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
+var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Semicolon-separated (names may contain commas); comma still works for comma-free lists. Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
+var fieldOpt = new Option<string?>("--field") { Description = "openalex only — scope results to a discipline: friendly name ('computer science'), bare id ('17') or 'fields/17'; comma-separated values OR together. Cross-discipline discovery: search bio vocabulary with --field 'computer science' to find who else is working on your topic. Not combinable with --semantic (notice emitted; filter client-side instead). See 'galenq databases' for the field list." };
+var excludeFieldOpt = new Option<string?>("--exclude-field") { Description = "openalex only — semicolon-separated field names to exclude client-side (exact match). Semicolon because OpenAlex field names contain commas (e.g. 'Biochemistry, Genetics and Molecular Biology')." };
 var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts. Errors in JSON mode emit {\"error\", \"exit_code\"}." };
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
@@ -38,6 +40,8 @@ searchCmd.Options.Add(offsetOpt);
 searchCmd.Options.Add(showScoreOpt);
 searchCmd.Options.Add(fieldsOpt);
 searchCmd.Options.Add(excludeJournalOpt);
+searchCmd.Options.Add(fieldOpt);
+searchCmd.Options.Add(excludeFieldOpt);
 searchCmd.Options.Add(jsonOpt);
 searchCmd.Options.Add(explainOpt);
 searchCmd.Options.Add(verboseOpt);
@@ -90,14 +94,50 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return ExitUsage;
     }
 
-    var excludedJournals = (excludeJournalRaw ?? "")
-        .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-        .ToList();
+    var excludedJournals = SplitNames(excludeJournalRaw);
+    // Semicolon preferred: journal names can contain commas ("Hematology (Amsterdam, Netherlands)").
+    // Comma stays as a fallback for backward compatibility when no semicolon is present.
 
     if (excludedJournals.Count > 0 && db == "clinicaltrials")
     {
         warnings.Add("--exclude-journal has no effect on clinicaltrials (trials have no journals), ignored.");
         excludedJournals.Clear();
+    }
+
+    // Discipline scoping: resolve friendly names/bare ids to OpenAlex field ids, pipe-OR'd.
+    var fieldRaw = parseResult.GetValue(fieldOpt);
+    var excludeFieldRaw = parseResult.GetValue(excludeFieldOpt);
+
+    string? includeField = null;
+    // Semicolon-delimited: OpenAlex field names themselves contain commas
+    // ("Biochemistry, Genetics and Molecular Biology") — a comma splitter would corrupt them.
+    var excludeFields = (excludeFieldRaw ?? "")
+        .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .ToList();
+
+    if (fieldRaw is not null || excludeFields.Count > 0)
+    {
+        if (db != "openalex")
+        {
+            warnings.Add($"--field/--exclude-field are only supported by openalex, ignoring for '{db}'.");
+            excludeFields.Clear();
+        }
+        else if (fieldRaw is not null)
+        {
+            var ids = fieldRaw
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(OpenAlexFields.Resolve)
+                .ToList();
+            if (ids.Any(id => id is null))
+            {
+                var known = string.Join(", ", OpenAlexFields.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
+                var msg = $"Unknown --field value '{fieldRaw}'. Use a field name, a bare id, or 'fields/N'. Known fields: {known}.";
+                Console.Error.WriteLine(msg);
+                PrintJsonError(json, msg, ExitUsage);
+                return ExitUsage;
+            }
+            includeField = string.Join("|", ids);
+        }
     }
 
     var service = CreateService(db);
@@ -147,6 +187,8 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Semantic = semantic,
             Fields = fields.Value,
             ExcludedJournals = excludedJournals,
+            IncludeField = includeField,
+            ExcludeFields = excludeFields,
         });
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -214,6 +256,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Total = result.TotalCount,
             Results = result.Articles.Select(a => ToJsonArticle(a, brief, maxAbstractChars)).ToList(),
             Warnings = warnings,
+            Fields = result.FieldDistribution,
         }, CliJsonContext.Default.JsonSearchOutput));
         return ExitOk;
     }
@@ -223,7 +266,16 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
         Console.Error.WriteLine("Note: sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
 
-    Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})\n");
+    Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})");
+    // Cross-discipline signal: one line describing which disciplines answered. A bio query
+    // answering with "Computer Science 15%" is the bridge-candidate detector.
+    if (result.FieldDistribution is { } dist && dist.Count > 0)
+    {
+        var line = string.Join(" · ", dist.OrderByDescending(kv => kv.Value)
+            .Select(kv => $"{kv.Key} {kv.Value}"));
+        Console.WriteLine($"Fields: {line}");
+    }
+    Console.WriteLine();
     foreach (var article in result.Articles)
     {
         var idLabel = article.Pmid ?? article.Id;
@@ -345,15 +397,21 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 });
 rootCmd.Subcommands.Add(fetchCmd);
 
-// databases command
-var databasesCmd = new Command("databases", "List supported databases");
+// databases command — feature matrix so agents can pick the right tool programmatically.
+var databasesCmd = new Command("databases", "List supported databases and per-database features");
 databasesCmd.SetAction(_ =>
 {
     Console.WriteLine("Supported databases:");
-    Console.WriteLine("  pubmed           PubMed — biomedical literature database (NCBI)");
-    Console.WriteLine("  europepmc        Europe PMC — biomedical literature database (EMBL-EBI)");
-    Console.WriteLine("  clinicaltrials   ClinicalTrials.gov — clinical trial registry (NLM)");
-    Console.WriteLine("  openalex        OpenAlex — global scholarly works index (OurResearch)");
+    Console.WriteLine("  pubmed           PubMed — biomedical literature (NCBI)");
+    Console.WriteLine("    sorts: pub_date, relevance | fields: tiab[tiab]/title/abstract | retraction: yes");
+    Console.WriteLine("  europepmc         Europe PMC — biomedical literature + preprints (EMBL-EBI)");
+    Console.WriteLine("    sorts: pub_date, cited | fields: TITLE_ABS | retraction: yes");
+    Console.WriteLine("  clinicaltrials    ClinicalTrials.gov — trial registry (NLM)");
+    Console.WriteLine("    sorts: pub_date, relevance | fields: none (keyword API) | retraction: n/a");
+    Console.WriteLine("  openalex          OpenAlex — global scholarly works, all disciplines (OurResearch)");
+    Console.WriteLine("    sorts: pub_date, cited, cited_recent | fields: tiab/title/abstract | retraction: no (use pubmed fetch)");
+    Console.WriteLine("    discipline: --field/--exclude-field + per-result topic/field/domain + fields distribution");
+    Console.WriteLine("    also: --semantic, --show-score, year auto-filter, related_works");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -394,6 +452,15 @@ static string FallbackDatabase(string db) => db.ToLowerInvariant() switch
     _ => "europepmc",
 };
 
+// Journal names can contain commas ("Hematology (Amsterdam, Netherlands)") — prefer semicolons
+// as the delimiter; fall back to commas (legacy behavior) when no semicolon is present.
+static List<string> SplitNames(string? raw)
+{
+    if (string.IsNullOrEmpty(raw)) return [];
+    var delim = raw.Contains(';') ? ';' : ',';
+    return raw.Split(delim, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+}
+
 static void PrintJsonError(bool json, string message, int exitCode)
 {
     if (!json) return;
@@ -419,6 +486,10 @@ static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars) =
     Abstract = brief ? null : TruncateAbstract(a.Abstract, maxAbstractChars),
     Retracted = a.Retracted,
     RetractionType = a.RetractionType,
+    Topic = a.Topic,
+    Field = a.Field,
+    Domain = a.Domain,
+    RelatedWorks = a.RelatedWorks,
     Flags = [],
 };
 
@@ -475,6 +546,10 @@ public sealed class JsonSearchOutput
     [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
     [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
     [JsonPropertyName("suggestion")] public string? Suggestion { get; init; }
+
+    /// <summary>Field → count distribution across the shown results (openalex only) —
+    /// the cross-discipline signal.</summary>
+    [JsonPropertyName("fields")] public IReadOnlyDictionary<string, int>? Fields { get; init; }
 }
 
 public sealed class JsonFetchOutput
@@ -504,6 +579,14 @@ public sealed class JsonArticle
     [JsonPropertyName("abstract")] public string? Abstract { get; init; }
     [JsonPropertyName("retracted")] public bool? Retracted { get; init; }
     [JsonPropertyName("retraction_type")] public string? RetractionType { get; init; }
+
+    /// <summary>Discipline metadata (openalex; source-native labels). Null on other databases.</summary>
+    [JsonPropertyName("topic")] public string? Topic { get; init; }
+    [JsonPropertyName("field")] public string? Field { get; init; }
+    [JsonPropertyName("domain")] public string? Domain { get; init; }
+
+    /// <summary>OpenAlex algorithmic neighbours (short IDs), often cross-domain.</summary>
+    [JsonPropertyName("related_works")] public IReadOnlyList<string> RelatedWorks { get; init; } = [];
 
     /// <summary>Reserved for future per-result flags (L2 domain-drift etc.); always empty now.</summary>
     [JsonPropertyName("flags")] public List<string> Flags { get; init; } = [];

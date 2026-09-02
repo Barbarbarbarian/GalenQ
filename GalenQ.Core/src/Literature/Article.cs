@@ -22,5 +22,19 @@ public class Article
     /// "Retraction in", "Retraction of", "Expression of concern in".</summary>
     public string? RetractionType { get; init; }
 
+    /// <summary>Discipline metadata (source-native labels, not crosswalked): OpenAlex
+    /// primary_topic.topic. Null on databases without a discipline taxonomy.</summary>
+    public string? Topic { get; init; }
+
+    /// <summary>OpenAlex primary_topic.field.display_name; null elsewhere.</summary>
+    public string? Field { get; init; }
+
+    /// <summary>OpenAlex primary_topic.domain.display_name (4 domains); null elsewhere.</summary>
+    public string? Domain { get; init; }
+
+    /// <summary>OpenAlex related_works (short IDs) — algorithmic neighbours that often cross
+    /// domains. Empty on other databases.</summary>
+    public IReadOnlyList<string> RelatedWorks { get; init; } = [];
+
     public required string Database { get; init; }
 }

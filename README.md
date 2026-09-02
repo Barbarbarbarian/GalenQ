@@ -2,7 +2,7 @@
 
 > **Languages:** English | [Français](README.fr.md) | [简体中文](README.zh-CN.md)
 
-Biomedical and scholarly literature search tool with CLI and MCP interfaces.
+Scholarly literature search tool with CLI and MCP interfaces — discover literature **and the connections across disciplines**.
 Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
 
 ## Features
@@ -10,6 +10,8 @@ Supports PubMed, Europe PMC, ClinicalTrials.gov, and OpenAlex.
 - **Search** — Search across 4 databases with keyword or AI semantic search
 - **Abstracts** — Fetch full article abstracts and trial protocols
 - **Sort** — By relevance, publication date, citation count, or recent high-impact (cited_recent)
+- **Discipline dimensions** — Per-result topic/field/domain, field distribution, `--field` scoping and `related_works` (openalex): cross-discipline connection discovery
+- **Trust signals** — Retraction/expression-of-concern markers, citation counts, journal exclusion
 - **CLI** — System.CommandLine interface with tab completion
 - **MCP Server** — Exposes `search_literature` and `fetch_article` tools via stdio
 - **AOT** — Native binaries, no .NET runtime required
@@ -90,6 +92,30 @@ Plain text appends ` [RETRACTED]` / ` [EXPRESSION OF CONCERN]` to the title; JSO
 - `--json` error mode — failures emit `{"error": "...", "exit_code": N}` on stdout instead of text
 - No-results JSON carries a copy-pasteable `suggestion` (`galenq search europepmc "..."`); text mode prints it before the tips
 
+### Discipline dimensions (openalex): cross-discipline connection discovery
+
+OpenAlex tags every work with a topic → field → domain taxonomy. GalenQ surfaces it three ways:
+
+1. **Per-result metadata** — `--json` adds `topic`/`field`/`domain` to each result, plus `related_works` (algorithmic neighbours that often cross domains)
+2. **Field distribution** — text mode prints `Fields: Life Sciences 22 · Computer Science 3 · ...` after the result count; JSON carries a `fields` map. A bio query answering with 15% Computer Science means bridge candidates are in the list
+3. **`--field` scoping** — restrict results to a discipline (`--field "computer science"`, bare id, or comma-joined values for OR). Any-topic semantics: catches cross-domain work whose primary topic belongs to the home discipline. `--exclude-field` (semicolon-separated — field names contain commas) is the discipline-level negative-feedback loop
+
+**Cross-discipline "collision" workflow** (e.g. computational theory × embryonic development):
+
+```bash
+# 1. Detect: search your home-domain vocabulary, read the field distribution
+galenq search openalex "embryonic morphogenesis pattern formation" --max 30 --json
+
+# 2. Collide: run the SAME vocabulary through another discipline's lens
+galenq search openalex "morphogenesis" --field "computer science" --json
+galenq search openalex "gene regulatory network" --field "mathematics" --json
+
+# 3. Cross vocabulary: semantic search, then filter client-side from the JSON
+galenq search openalex "computational principles of embryonic patterning" --semantic --json
+```
+
+Caveats: OpenAlex search has **no boolean operators** — one bridging term per query. `--field` is **not combinable with `--semantic`** (OpenAlex limitation; a notice is emitted and results still carry per-result field data for client-side filtering). Retraction status is null on openalex — cross-check via `fetch pubmed <pmid>`.
+
 ## Project Structure
 
 ```
@@ -113,12 +139,12 @@ dotnet test
 
 ## Supported Databases
 
-| Database | Coverage | API Key | Sort |
-|---|---|---|---|
-| `pubmed` | 36M+ biomedical citations | Optional (3→10 req/s) | relevance, pub_date |
-| `europepmc` | 40M+ records + preprints | No | relevance, pub_date, cited |
-| `clinicaltrials` | 500K+ clinical trials | No | relevance |
-| `openalex` | 250M+ scholarly works | No (usage-based billing) | relevance, pub_date, cited, cited_recent |
+| Database | Coverage | API Key | Sorts | Retraction | Discipline |
+|---|---|---|---|---|---|
+| `pubmed` | 36M+ biomedical citations | Optional (3→10 req/s) | pub_date, relevance | ✅ | — |
+| `europepmc` | 40M+ records + preprints | No | pub_date, cited | ✅ | — |
+| `clinicaltrials` | 500K+ clinical trials | No | pub_date, relevance | n/a | — |
+| `openalex` | 250M+ scholarly works, all fields | No (usage-based billing) | pub_date, cited, cited_recent | ❌ (use `fetch pubmed`) | ✅ topic/field/domain, `--field`, distribution, related_works |
 
 ## Sorting guide (and pitfalls)
 

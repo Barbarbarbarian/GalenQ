@@ -10,4 +10,9 @@ public class SearchResult
 
     /// <summary>The query actually sent to the database after L1 field scoping; null when unchanged.</summary>
     public string? RewrittenQuery { get; init; }
+
+    /// <summary>Distribution of Article.Field values across the FINAL shown set (openalex
+    /// only). The cross-discipline signal: a bio query answering with 15% Computer Science
+    /// here means bridge candidates are in the result list.</summary>
+    public IReadOnlyDictionary<string, int>? FieldDistribution { get; init; }
 }

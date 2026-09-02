@@ -9,7 +9,7 @@ namespace GalenQ.Core.OpenAlex;
 public class OpenAlexService : ILiteratureService
 {
     private const string BaseUrl = "https://api.openalex.org";
-    private const string SelectFields = "id,doi,title,authorships,publication_date,primary_location,open_access,cited_by_count,counts_by_year,abstract_inverted_index";
+    private const string SelectFields = "id,doi,title,authorships,publication_date,primary_location,open_access,cited_by_count,counts_by_year,abstract_inverted_index,primary_topic,related_works";
 
     // Matches 4-digit years (1900-2099) appearing as standalone tokens in a query.
     // e.g. "molecular biology methods 2025" -> year 2025 extracted, removed from the search term.
@@ -98,6 +98,29 @@ public class OpenAlexService : ILiteratureService
         };
         var useFieldFilter = searchFilterField is not null && !request.Semantic;
 
+        // Discipline filter clauses (topics.field.id): a DIFFERENT dimension from L1 scoping —
+        // "who is talking" vs "where to search" — so unlike L1 it composes with any search mode
+        // EXCEPT semantic: OpenAlex rejects it there (400: "Filter 'topics.field.id' is not
+        // supported with semantic search"). In that case we keep the semantic results (which
+        // still carry per-result field data) and surface the limitation for client-side filtering.
+        // Any-topic semantics on purpose: cross-domain work's primary_topic usually belongs to
+        // the home discipline, so primary_topic.field would miss "CS talking about protein folding".
+        string? fieldNotAppliedNotice = null;
+        var filterClauses = new List<string>();
+        if (request.IncludeField is not null)
+        {
+            if (request.Semantic)
+            {
+                fieldNotAppliedNotice = "--field is not supported with --semantic (OpenAlex limitation); discipline filter NOT applied. Results still carry per-result field/topic data — filter them client-side from the output.";
+            }
+            else
+            {
+                filterClauses.Add($"topics.field.id:{request.IncludeField}");
+            }
+        }
+        if (effectiveYearFilter is not null)
+            filterClauses.Add($"publication_year:{effectiveYearFilter}");
+
         var searchParam = request.Semantic ? "search.semantic" : "search";
         var page = request.Offset > 0 ? (request.Offset / request.MaxResults) + 1 : 1;
         string url;
@@ -109,8 +132,7 @@ public class OpenAlexService : ILiteratureService
             // corrupt clause parsing. They carry no meaning in a keyword query — space them out.
             var sanitized = cleanQuery.Replace(',', ' ').Replace('|', ' ');
             var clauses = new List<string> { $"{searchFilterField}:{sanitized}" };
-            if (effectiveYearFilter is not null)
-                clauses.Add($"publication_year:{effectiveYearFilter}");
+            clauses.AddRange(filterClauses);
             url = $"{BaseUrl}/works?" +
                   $"filter={Uri.EscapeDataString(string.Join(",", clauses))}" +
                   $"&per_page={fetchCount}" +
@@ -125,8 +147,8 @@ public class OpenAlexService : ILiteratureService
                   $"&per_page={fetchCount}" +
                   $"&page={page}" +
                   $"&select={SelectFields}";
-            if (effectiveYearFilter is not null)
-                url += "&filter=" + Uri.EscapeDataString($"publication_year:{effectiveYearFilter}");
+            if (filterClauses.Count > 0)
+                url += "&filter=" + Uri.EscapeDataString(string.Join(",", filterClauses));
             if (cleanQuery != request.Query)
                 rewrittenQuery = cleanQuery;
         }
@@ -153,6 +175,9 @@ public class OpenAlexService : ILiteratureService
         {
             notice = "Sorted by lifetime citations — this surfaces historical classics, not recent trends. Use --sort cited_recent for recent high-impact work.";
         }
+
+        if (fieldNotAppliedNotice is not null)
+            notice = notice is null ? fieldNotAppliedNotice : $"{notice} {fieldNotAppliedNotice}";
 
         var json = await _http.GetStringAsync(url);
         var result = ParseSearchResponse(json, request, notice, isRecentMode, now, rewrittenQuery);
@@ -181,6 +206,29 @@ public class OpenAlexService : ILiteratureService
             };
         }
 
+        // Field exclusion (user-driven discipline negative feedback): same client-side pattern
+        // and same backfill rationale as journal exclusion. Articles without field data are kept.
+        if (request.ExcludeFields.Count > 0)
+        {
+            var excludedFields = request.ExcludeFields.Select(JournalExclusion.Normalize).ToHashSet();
+            var filtered = result.Articles
+                .Where(a => a.Field is null || !excludedFields.Contains(JournalExclusion.Normalize(a.Field)))
+                .ToList();
+            var dropped = result.Articles.Count - filtered.Count;
+            var note = dropped > 0
+                ? $"Excluded {dropped} result(s) from field(s): {string.Join(", ", request.ExcludeFields)}."
+                : $"Excluded field(s) matched 0 results (check spelling?): {string.Join(", ", request.ExcludeFields)}.";
+            result = new SearchResult
+            {
+                TotalCount = result.TotalCount,
+                Articles = filtered,
+                Query = result.Query,
+                Database = result.Database,
+                Notice = result.Notice is null ? note : $"{result.Notice} {note}",
+                RewrittenQuery = result.RewrittenQuery,
+            };
+        }
+
         // Phase 2: client-side rerank by cited_by_count, then trim to the requested count.
         if (canRerank)
         {
@@ -196,10 +244,34 @@ public class OpenAlexService : ILiteratureService
                 Database = result.Database,
                 Notice = result.Notice,
                 RewrittenQuery = result.RewrittenQuery,
+                FieldDistribution = ComputeFieldDistribution(reranked),
             };
         }
 
-        return result;
+        return new SearchResult
+        {
+            TotalCount = result.TotalCount,
+            Articles = result.Articles,
+            Query = result.Query,
+            Database = result.Database,
+            Notice = result.Notice,
+            RewrittenQuery = result.RewrittenQuery,
+            FieldDistribution = ComputeFieldDistribution(result.Articles),
+        };
+    }
+
+    /// <summary>
+    /// Distribution of Field values across the final shown set — the cross-discipline signal
+    /// (a bio query answering with 15% Computer Science means bridge candidates are present).
+    /// Null when no article carries field data.
+    /// </summary>
+    private static IReadOnlyDictionary<string, int>? ComputeFieldDistribution(IReadOnlyList<Article> articles)
+    {
+        var dist = articles
+            .Where(a => a.Field is not null)
+            .GroupBy(a => a.Field!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count());
+        return dist.Count == 0 ? null : dist;
     }
 
     /// <summary>
@@ -354,6 +426,20 @@ public class OpenAlexService : ILiteratureService
             if (found) citedRecent = sum;
         }
 
+        // Discipline metadata from primary_topic (source-native labels: topic/field/domain).
+        var primaryTopic = work.GetPropertyOrNull("primary_topic");
+        var topic = primaryTopic?.GetPropertyOrNull("display_name")?.GetString();
+        var field = primaryTopic?.GetPropertyOrNull("field")?.GetPropertyOrNull("display_name")?.GetString();
+        var domain = primaryTopic?.GetPropertyOrNull("domain")?.GetPropertyOrNull("display_name")?.GetString();
+
+        // Algorithmic neighbours — often cross-domain, the cheap end of "connection discovery".
+        var relatedWorks = work.GetPropertyOrNull("related_works") is { } rwEl
+            ? rwEl.EnumerateArray()
+                .Select(e => e.GetString()?.Replace("https://openalex.org/", "") ?? "")
+                .Where(s => s.Length > 0)
+                .ToList()
+            : [];
+
         // Build enriched abstract with citations and OA info
         var summaryParts = new List<string>();
         if (abstractText is not null)
@@ -375,6 +461,10 @@ public class OpenAlexService : ILiteratureService
             Database = "openalex",
             CitedByCount = citedByCount,
             CitedByCountRecent = recentMode ? citedRecent : null,
+            Topic = topic,
+            Field = field,
+            Domain = domain,
+            RelatedWorks = relatedWorks,
         };
     }
 

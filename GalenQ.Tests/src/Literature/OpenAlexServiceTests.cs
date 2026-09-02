@@ -701,6 +701,184 @@ public class OpenAlexServiceTests
         Assert.DoesNotContain("title_and_abstract.search", capturedUrl);
     }
 
+    // --- Discipline dimensions: --field/--exclude-field, topic metadata, distribution ---
+
+    [Fact]
+    public async Task SearchAsync_IncludeField_AddsTopicsFieldClauseMergedWithOthers()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "morphogenesis 2025",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+            IncludeField = "17|26", // computer science OR mathematics (pre-resolved ids)
+        });
+
+        Assert.NotNull(capturedUrl);
+        // L1 search clause + discipline clause + year clause, comma-joined in ONE filter param.
+        Assert.Contains("filter=title_and_abstract.search%3Amorphogenesis%2Ctopics.field.id%3A17%7C26%2Cpublication_year%3A2025", capturedUrl);
+    }
+
+    [Fact]
+    public async Task SearchAsync_IncludeField_WithSemantic_DegradesWithNotice()
+    {
+        // OpenAlex rejects topics.field.id with search.semantic (400: "not supported with
+        // semantic search"). We keep the semantic results (which still carry per-result field
+        // data) and surface the limitation instead of failing the request.
+        var json = """
+        {
+            "meta": { "count": 1 },
+            "results": [
+                {
+                    "id": "https://openalex.org/W1",
+                    "title": "Semantic hit",
+                    "publication_date": "2025-01-01",
+                    "cited_by_count": 5,
+                    "primary_topic": { "display_name": "T", "field": { "display_name": "Computer Science" }, "domain": { "display_name": "Physical Sciences" } },
+                    "related_works": [],
+                    "authorships": []
+                }
+            ]
+        }
+        """;
+        string? capturedUrl = null;
+
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "computational principles of embryonic patterning",
+            MaxResults = 5,
+            Semantic = true,
+            IncludeField = "17",
+        });
+
+        Assert.NotNull(capturedUrl);
+        Assert.Contains("search.semantic=", capturedUrl);
+        // The unsupported filter must NOT be sent (would 400).
+        Assert.DoesNotContain("topics.field.id", capturedUrl);
+        // Per-result field data still comes back — the client-side filtering escape hatch.
+        Assert.Contains("--field is not supported with --semantic", result.Notice);
+        Assert.Equal("Computer Science", result.Articles[0].Field);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ParsesPrimaryTopicAndRelatedWorks()
+    {
+        var json = """
+        {
+            "meta": { "count": 1 },
+            "results": [
+                {
+                    "id": "https://openalex.org/W1",
+                    "title": "Bridging paper",
+                    "publication_date": "2025-01-01",
+                    "cited_by_count": 10,
+                    "primary_topic": {
+                        "display_name": "Developmental Biology",
+                        "field": { "id": "fields/11", "display_name": "Agricultural and Biological Sciences" },
+                        "domain": { "id": "domains/2", "display_name": "Life Sciences" }
+                    },
+                    "related_works": [
+                        "https://openalex.org/W2",
+                        "https://openalex.org/W3"
+                    ],
+                    "authorships": []
+                }
+            ]
+        }
+        """;
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "bridge",
+            MaxResults = 5,
+        });
+
+        var a = Assert.Single(result.Articles);
+        Assert.Equal("Developmental Biology", a.Topic);
+        Assert.Equal("Agricultural and Biological Sciences", a.Field);
+        Assert.Equal("Life Sciences", a.Domain);
+        Assert.Equal(["W2", "W3"], a.RelatedWorks);
+        // Distribution describes the shown set.
+        Assert.NotNull(result.FieldDistribution);
+        Assert.Equal(1, result.FieldDistribution!["Agricultural and Biological Sciences"]);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ExcludeFields_FiltersClientSideWithBackfill()
+    {
+        // Two articles in "Neuroscience" (one is the highest-cited); MaxResults=1 with
+        // cited_recent rerank — the excluded slot must be backfilled from the pool.
+        var results = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            var cited = 300 - i * 100; // W1=300 (Neuroscience), W2=200, W3=100
+            var field = i == 0 ? "Neuroscience" : "Physics and Astronomy";
+            var topicJson = $$"""{ "display_name": "T{{i}}", "field": { "display_name": "{{field}}" }, "domain": { "display_name": "D" } }""";
+            results.Add($$"""{ "id": "https://openalex.org/W{{i + 1}}", "title": "p{{i + 1}}", "publication_date": "2025-01-0{{i + 1}}", "cited_by_count": {{cited}}, "primary_topic": {{topicJson}}, "related_works": [], "authorships": [] }""");
+        }
+        var json = $$"""{ "meta": { "count": 3 }, "results": [{{string.Join(",", results)}}] }""";
+
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "test",
+            MaxResults = 1,
+            Sort = "cited_recent",
+            ExcludeFields = ["neuroscience"], // case differs — normalized exact match
+        });
+
+        // W1 (300 cites, Neuroscience) excluded; W2 (200) backfills the single slot.
+        var a = Assert.Single(result.Articles);
+        Assert.Equal("W2", a.Id);
+        Assert.Contains("Excluded 1 result(s) from field(s)", result.Notice);
+        Assert.NotNull(result.FieldDistribution);
+        Assert.Equal(1, result.FieldDistribution!["Physics and Astronomy"]);
+    }
+
+    [Fact]
+    public void OpenAlexFields_ResolvesNamesIdsAndFullIds()
+    {
+        Assert.Equal("17", OpenAlexFields.Resolve("computer science"));
+        Assert.Equal("17", OpenAlexFields.Resolve("Computer Science"));
+        Assert.Equal("17", OpenAlexFields.Resolve("17"));
+        Assert.Equal("17", OpenAlexFields.Resolve("fields/17"));
+        Assert.Equal("27", OpenAlexFields.Resolve("medicine"));
+        Assert.Null(OpenAlexFields.Resolve("bogus"));
+        Assert.Null(OpenAlexFields.Resolve(""));
+    }
+
+    [Fact]
+    public void OpenAlexFields_CoversExpectedFields()
+    {
+        // Verified against the live /fields endpoint (26 fields, 2026-09).
+        Assert.Equal(26, OpenAlexFields.ByName.Count);
+        Assert.Contains("physics and astronomy", OpenAlexFields.ByName.Keys);
+        Assert.Contains("mathematics", OpenAlexFields.ByName.Keys);
+        Assert.Contains("medicine", OpenAlexFields.ByName.Keys);
+    }
+
     private class CapturingHandler : HttpMessageHandler
     {
         private readonly string _responseJson;

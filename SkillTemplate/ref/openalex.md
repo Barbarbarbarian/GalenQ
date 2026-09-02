@@ -10,7 +10,20 @@ By default the query routes through `filter=title_and_abstract.search:<query>` i
 
 ## Journal exclusion
 
-`--exclude-journal "A,B"` filters client-side (case-insensitive exact match on the journal name) and reports `Excluded N result(s) from: ...`. With `--sort cited_recent` the exclusion runs on the over-fetched pool **before** the rerank trim — excluded slots are backfilled from the pool. In regular mode the page may simply show fewer than `--max` results.
+`--exclude-journal "A,B"` filters client-side (case-insensitive exact match on the journal name) and reports `Excluded N result(s) from: ...`. Semicolon-separated when names contain commas. With `--sort cited_recent` the exclusion runs on the over-fetched pool **before** the rerank trim — excluded slots are backfilled from the pool. In regular mode the page may simply show fewer than `--max` results.
+
+## Discipline dimensions (cross-discipline discovery)
+
+OpenAlex tags every work topic → field → domain. GalenQ exposes this for connection discovery:
+
+- **Per-result** `topic`/`field`/`domain` in `--json`, plus `related_works` (cross-domain algorithmic neighbours)
+- **Distribution**: text mode prints `Fields: ... · ...` after the result count; JSON carries a `fields` map. A bio query answering with 15% Computer Science = bridge candidates present
+- **`--field "computer science"`** scopes to a discipline (friendly name, bare id `17`, or `fields/17`; comma-joined values OR). Any-topic semantics — catches cross-domain work whose primary topic sits in the home discipline. `--exclude-field` (semicolon-separated, exact match) is the negative-feedback loop
+- **NOT combinable with `--semantic`** (OpenAlex rejects the filter with 400); a notice is emitted and results still carry per-result field data for client-side filtering
+
+Collision workflow: search home-domain vocabulary and read the distribution → re-run the same vocabulary with `--field <other-discipline>` → `--semantic` for vocabulary crossing, filter client-side. OpenAlex has no boolean operators — one bridging term per query.
+
+Field names (26, also shown by `galenq databases`): Agricultural and Biological Sciences · Arts and Humanities · Biochemistry, Genetics and Molecular Biology · Business, Management and Accounting · Chemical Engineering · Chemistry · Computer Science · Decision Sciences · Dentistry · Earth and Planetary Sciences · Economics, Econometrics and Finance · Energy · Engineering · Environmental Science · Health Professions · Immunology and Microbiology · Materials Science · Mathematics · Medicine · Neuroscience · Nursing · Pharmacology, Toxicology and Pharmaceutics · Physics and Astronomy · Psychology · Social Sciences · Veterinary
 
 ## Boolean & Fields
 
