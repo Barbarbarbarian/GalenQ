@@ -185,6 +185,7 @@
 <details class="toc" open>
   <summary>目录</summary>
   <ul>
+    <li><a href="#howto">〇、五问读数法（入口）</a></li>
     <li><a href="#association">一、关联强度度量：RR · OR · HR</a></li>
     <li><a href="#absolute">二、风险的绝对度量：ARR · NNT · 患病率/发病率</a></li>
     <li><a href="#inference">三、统计推断：置信区间 · P 值</a></li>
@@ -193,6 +194,24 @@
     <li><a href="#causation">六、相关 ≠ 因果：RCT 与研究设计 · 混杂 · 偏倚 · Bradford Hill 准则</a></li>
   </ul>
 </details>
+
+<section id="howto">
+  <h2>〇、五问读数法</h2>
+
+  <div class="card term">
+    <h3><span class="abbr">入口</span> 读到「X 使风险增加 50%」这类结论时，按顺序问五个问题</h3>
+    <p class="def">每问链到对应章节——这五问的<strong>顺序</strong>就是证据的解剖顺序，比任何单个术语都重要：</p>
+    <table>
+      <tr><th>#</th><th>问什么</th><th>为什么</th><th>详见</th></tr>
+      <tr><td>1</td><td><strong>什么研究设计？</strong></td><td>RCT / 队列 / 病例对照 → 决定能信到什么程度、能算什么效应量</td><td><a href="#causation">六</a></td></tr>
+      <tr><td>2</td><td><strong>什么度量？相对还是绝对？</strong></td><td>基线风险是多少——"50%"的绝对意义可能巨大也可能微不足道</td><td><a href="#association">一、二</a></td></tr>
+      <tr><td>3</td><td><strong>多精确？</strong></td><td>置信区间宽窄、是否跨 1（比值类）/ 跨 0（差值类）</td><td><a href="#inference">三</a></td></tr>
+      <tr><td>4</td><td><strong>证据多强？</strong></td><td>金字塔位置、跨层一致性、GRADE 确定性等级</td><td><a href="#meta">五</a></td></tr>
+      <tr><td>5</td><td><strong>因果了吗？</strong></td><td>时序、混杂是否排除、Hill 准则</td><td><a href="#causation">六</a></td></tr>
+    </table>
+    <div class="example"><span class="tag">吸烟案例一句话贯穿</span>　英国医生研究（队列，问题①）给出 RR ≈ 25（问题②），CI 远离 1（③），多国多层收敛（④），Hill 准则全绿（⑤）——这就是为什么「吸烟致肺癌」成为教科书答案。</div>
+  </div>
+</section>
 
 <section id="association">
   <h2>一、关联强度度量</h2>
