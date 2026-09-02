@@ -14,6 +14,17 @@ Unqualified terms are auto-tagged `[tiab]` (title+abstract) before the query is 
 
 Retracted papers are flagged from data already in the EFetch response (no extra API calls): ` [RETRACTED]` after the title in text output; `retracted: true` + `retraction_type` (e.g. "Retracted Publication", "Retraction Notice", "Retraction in") in `--json`. Expression-of-concern records get ` [EXPRESSION OF CONCERN]`. Works on both `search` and `fetch`.
 
+## Cross-database lookup: DOI is the join key
+
+When another database hands you a DOI (e.g., an openalex hit whose abstract is missing), resolve it to a PMID in one exact query:
+
+```bash
+bin/GalenQ search pubmed "10.1016/j.cels.2016.01.004[doi]" --max 1 --fields all
+bin/GalenQ fetch pubmed <PMID>    # full abstract + retraction check
+```
+
+Title-phrase search is NOT a reliable locator (PubMed's phrase indexing splits long phrases); `[doi]` is the precise join key across databases. Never guess PMIDs.
+
 ## Boolean Operators (must be uppercase)
 
 | Operator | Example |
