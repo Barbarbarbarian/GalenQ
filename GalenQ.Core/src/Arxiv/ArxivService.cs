@@ -105,20 +105,30 @@ public class ArxivService : ILiteratureService
     }
 
     /// <summary>arXiv rate-limits aggressively (429 AND 503 both mean "back off" — IP-level
-    /// blocks can persist for minutes). Retry twice with escalating backoff, then surface.</summary>
+    /// blocks can persist for minutes). Retry honors the server's Retry-After header when
+    /// present, otherwise escalating backoff (3 s, 6 s), then surfaces.</summary>
     private async Task<string> GetStringWithRetryAsync(string url)
     {
         for (var attempt = 0; ; attempt++)
         {
-            try
-            {
-                return await _http.GetStringAsync(url);
-            }
-            catch (HttpRequestException ex)
-                when (attempt < 2 && ex.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(3 * (attempt + 1)));
-            }
+            using var response = await _http.GetAsync(url);
+            if (response.IsSuccessStatusCode)
+                return await response.Content.ReadAsStringAsync();
+
+            var throttled = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
+            if (!throttled || attempt >= 2)
+                throw new HttpRequestException(
+                    $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase ?? "Unknown Error"}).",
+                    null,
+                    response.StatusCode);
+
+            // Server told us how long to wait — honor it (capped so a hostile/misbehaving
+            // header can't hang the CLI indefinitely).
+            var delay = TimeSpan.FromSeconds(3 * (attempt + 1));
+            if (response.Headers.RetryAfter?.Delta is { } delta)
+                delay = TimeSpan.FromSeconds(Math.Min(Math.Max(delay.TotalSeconds, delta.TotalSeconds), 30));
+
+            await Task.Delay(delay);
         }
     }
 
