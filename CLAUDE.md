@@ -4,17 +4,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，用于检索公开医学、生物、药学文献数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex）。支持搜索文献、获取摘要等。
+GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，定位是 **scholarly literature search — discover literature and the connections across disciplines**。检索五个公开学术数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex、arXiv），面向 agent-first 使用：输出可管道、有 `--json` 结构化契约、语义化退出码、丰富的认知提示。
 
 ## 环境要求
 
-Windows 上 clone 后需确保符号链接可用：
+Windows 上需确保符号链接可用（克隆前设置，否则 `SkillTemplate/*/ref` 目录链接会被物化为文本桩）：
 
 ```bash
 git config --global core.symlinks true
 ```
 
-否则 `SkillTemplate/*/ref/` 符号链接会失效。
+另需系统开启开发者模式（或以管理员运行）才能创建符号链接。
 
 ## 构建与测试
 
@@ -22,61 +22,72 @@ git config --global core.symlinks true
 dotnet build                    # 构建整个解决方案
 dotnet test                     # 运行所有测试
 dotnet test --filter "PubMed"   # 运行特定测试
-./Publish.ps1 -Version 1.0.0   # AOT 发布当前平台产物
+./Publish.ps1                   # AOT 发布当前平台产物（版本号读 Directory.Build.props）
 ```
 
 ## 项目结构
 
 ```
 GalenQ.sln
-├── GalenQ.Core/                    # 类库 — 共享逻辑层
+├── GalenQ.Core/                        # 类库 — 共享逻辑层（无外部 NuGet 依赖）
 │   └── src/
-│       ├── Literature/             # ILiteratureService 接口 + 统一模型
-│       ├── PubMed/                 # PubMedService (NCBI E-utilities)
-│       ├── EuropePmc/              # EuropePmcService (EMBL-EBI)
-│       ├── OpenAlex/               # OpenAlexService (OurResearch)
-│       ├── ClinicalTrials/         # ClinicalTrialsService (NLM)
-├── GalenQ.CLI/                     # AOT 控制台应用 (System.CommandLine 3.0-preview)
-├── GalenQ.MCP/                     # AOT MCP 服务器 (ModelContextProtocol SDK)
-├── GalenQ.Tests/                   # xUnit 测试
-├── SkillTemplate/                  # Agent Skill 模板（循证研究 / 快速问答工作流）
+│       ├── Literature/                 # ILiteratureService + Article/SearchRequest/SearchResult
+│       │                               #   + FieldScope 枚举 + UrlBuilder + HttpRetry（共享重试）
+│       ├── Transformation/             # QueryTransformer（L1 字段注入）+ JournalExclusion
+│       ├── PubMed/                     # PubMedService (NCBI E-utilities, XML)
+│       ├── EuropePmc/                  # EuropePmcService (EMBL-EBI, JSON)
+│       ├── OpenAlex/                   # OpenAlexService + OpenAlexFields（26 字段映射）
+│       ├── ClinicalTrials/             # ClinicalTrialsService (NLM v2, JSON)
+│       └── Arxiv/                      # ArxivService（Atom XML）+ ArxivGroups（7 组映射）
+├── GalenQ.CLI/                         # AOT 控制台应用 (System.CommandLine 3.0-preview)
+├── GalenQ.MCP/                         # AOT MCP 服务器 (ModelContextProtocol SDK)
+├── GalenQ.Tests/                       # xUnit 测试（按 Service 分文件 + Transformation/）
+├── SkillTemplate/                      # Agent Skill 模板
+│   ├── biomed-qa/                      # 快速问答工作流（ref → ../ref 目录符号链接）
 │   ├── evidence-based-medicine-research/
-│   └── biomed-qa/
-├── Publish.ps1                     # 发布脚本，输出到 Publish/<Version>/<rid>/{CLI,MCP,Skill}/
+│   └── ref/                            # 唯一源：所有数据库参考文档（两 skill 的 ref 链接到此）
+├── Publish.ps1
+├── Directory.Build.props               # 版本号唯一来源
+└── README.md / README.zh-CN.md / README.fr.md / LICENSE
 ```
 
 ## 数据库架构
 
-`ILiteratureService` 定义了统一接口（SearchAsync / FetchArticleAsync），每个数据库一个实现：
+`ILiteratureService` 定义统一接口（SearchAsync / FetchArticleAsync），每个数据库一个实现：
 
-| 数据库 | 实现 | API 类型 | 是否需要 Key |
-|--------|------|---------|-------------|
-| PubMed | `PubMedService` | NCBI E-utilities (esearch + efetch XML) | 可选（3 req/s → 10 req/s） |
-| Europe PMC | `EuropePmcService` | EMBL-EBI REST API (JSON) | 否 |
-| OpenAlex | `OpenAlexService` | OpenAlex REST API (JSON) | 否 |
-| ClinicalTrials | `ClinicalTrialsService` | ClinicalTrials.gov v2 API (JSON) | 否 |
+| 数据库 | 实现 | API 类型 | Key | 特色能力 |
+|--------|------|---------|-----|---------|
+| PubMed | `PubMedService` | E-utilities (esearch+efetch XML) | 可选（3→10 req/s） | 撤稿标记、`NOT [Journal]` 排除 |
+| Europe PMC | `EuropePmcService` | REST (JSON, JsonDocument 手动解析) | 否 | 撤稿标记（commentCorrection.type） |
+| OpenAlex | `OpenAlexService` | REST (JSON) | 否（计量计费） | 学科维度、cited_recent 重排、重复折叠、related_works |
+| ClinicalTrials | `ClinicalTrialsService` | v2 REST (JSON) | 否 | — |
+| arXiv | `ArxivService` | Atom API (XML) | 无 key 体系（IP 级限流） | 组级 `--field`、submittedDate 年份过滤 |
 
-搜索走两步：先 ESearch 取 ID 列表，再 EFetch/ESummary 取详情。Europe PMC 一步返回完整结果。
-
-## CLI 用法
+## CLI 要点（0.5.x 表面）
 
 ```bash
-galenq search pubmed "<query>" --max 20 --sort pub_date
-galenq fetch pubmed <pmid>
-galenq search europepmc "<query>" --max 20
-galenq fetch europepmc <pmid>
-galenq databases
+galenq search <db> "<query>" [--max N] [--sort ...] [--fields tiab|title|abstract|all]
+                 [--json] [--explain] [--field "..."] [--exclude-field "...;..."]
+                 [--exclude-journal "A;B"] [--show-score] [--semantic] [--max-abstract-chars N]
+galenq fetch <db> <id> [--json] [--max-abstract-chars N]
+galenq databases     # 逐库特性矩阵
 ```
+
+退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。
 
 ## MCP 工具
 
-- `search_literature(database, query, maxResults, sort)` → 搜索带摘要的文章列表
-- `fetch_article(database, id)` → 获取单篇完整摘要
+- `search_literature(database, query, maxResults, sort, semantic)` / `fetch_article(database, id)`
+- **已知差距**：MCP 面未暴露 CLI 的 `--field`/`--json`/学科元数据等新能力（需求未证实前不补）
 
 ## 关键约定
 
-- **AOT 编译**：CLI 和 MCP 使用 `<PublishAot>true</PublishAot>`，Core 作为库不直接 AOT
-- **MCP 通信**：stdio 传输，所有日志输出到 stderr，stdout 专用于 MCP 协议
-- **JSON 序列化**：PubMed 使用 `[JsonSerializable]` 源码生成器（AOT 兼容），Europe PMC 使用 `JsonDocument` 手动解析
-- **System.CommandLine**：3.0-preview API，使用 `SetAction` + `ParseResult.GetValue` 模式，入口通过 `rootCommand.Parse(args).InvokeAsync()`
-
+- **AOT 编译**：CLI/MCP `<PublishAot>true`，Core 不直接 AOT；JSON 一律源生成器或 `JsonDocument`，禁反射序列化
+- **HTTP 一律走 `HttpRetry.GetStringWithRetryAsync`**（429/503 + Retry-After + 退避重试），不要直接 `GetStringAsync`
+- **ref/ 是目录符号链接（单一源）**：只编辑 `SkillTemplate/ref/`，两个 skill 的 `ref` 链接自动跟随——**不存在多副本同步问题**。提交里链接以 git mode `120000` 记录（target `../ref`）；若工作区被物化成实体文件，用 `git ls-files -s | grep 120000` 检查并重建链接
+- **学科元数据统一模型**：`Article.Topic/Field/Domain` 保留各库原生标签（OpenAlex topics / arXiv groups），**不做跨库 crosswalk**；新库适配器映射进同名字段
+- **`--json` 契约 snake_case**（`[JsonPropertyName]` 显式标注），只做 additive 扩展，不改已发布字段名
+- **L1 字段注入**：`QueryTransformer` 按库注入（pubmed `[tiab]`、epmc `TITLE_ABS:`、arxiv `abs:`）；已限定词/布尔算子/裸年份透传；新增库要么给语法表要么默认 `fields=all` 透传
+- **测试模式**：`CapturingHandler`（断言 URL 编码子串，`%3A`=冒号）+ `MockHttpHandler` + `SequenceHandler`（重试序列）；CLI 层（Program.cs）不做单测，靠发布后 live 冒烟
+- **System.CommandLine** 3.0-preview：`SetAction` + `ParseResult.GetValue`，入口 `rootCommand.Parse(args).InvokeAsync()`
+- **发布流程**：改 `Directory.Build.props` 版本 → `./Publish.ps1` → 发布版冒烟（撤稿标记/分布行/L1+JSON 三件套）→ 提交推送
