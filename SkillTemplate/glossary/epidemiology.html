@@ -146,6 +146,23 @@
 
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
 
+  /* 证据金字塔：居中堆叠的梯层（明暗模式通用配色，文字对比自带） */
+  .pyramid { display: flex; flex-direction: column; align-items: center; gap: 3px; margin: .9rem auto; max-width: 460px; }
+  .pyramid .tier {
+    text-align: center;
+    padding: .3rem .5rem;
+    border-radius: 6px;
+    font-size: .87rem;
+    line-height: 1.4;
+  }
+  .pyramid .t1 { width: 40%; background: #0f6b5c; color: #fff; }
+  .pyramid .t2 { width: 52%; background: #12806d; color: #fff; }
+  .pyramid .t3 { width: 64%; background: #2f9681; color: #fff; }
+  .pyramid .t4 { width: 76%; background: #55ab92; color: #123; }
+  .pyramid .t5 { width: 88%; background: #7dbfa5; color: #123; }
+  .pyramid .t6 { width: 95%; background: #a5d2b9; color: #123; }
+  .pyramid .t7 { width: 100%; background: #c9e2d3; color: #123; }
+
   footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
   .hidden { display: none !important; }
   .no-match { text-align: center; color: var(--muted); padding: 2rem 0; }
@@ -172,7 +189,7 @@
     <li><a href="#absolute">二、风险的绝对度量：ARR · NNT · 患病率/发病率</a></li>
     <li><a href="#inference">三、统计推断：置信区间 · P 值</a></li>
     <li><a href="#diagnosis">四、诊断四元组：灵敏度 · 特异度 · PPV · NPV</a></li>
-    <li><a href="#meta">五、荟萃分析：I² · SMD</a></li>
+    <li><a href="#meta">五、证据综合与强度：I² · SMD · 证据金字塔 · GRADE</a></li>
     <li><a href="#causation">六、相关 ≠ 因果：RCT 与研究设计 · 混杂 · 偏倚 · Bradford Hill 准则</a></li>
   </ul>
 </details>
@@ -282,7 +299,7 @@
 </section>
 
 <section id="meta">
-  <h2>五、荟萃分析</h2>
+  <h2>五、证据综合与强度</h2>
 
   <div class="grid2">
     <div class="card term">
@@ -294,6 +311,29 @@
       <h3><span class="abbr">SMD</span> 标准化均差</h3>
       <p class="def">不同量表测量的连续变量合并时的效应量（Hedges' g 等）。<span class="num">0.2/0.5/0.8</span> 约对应小/中/大效应（Cohen 规则，仅供粗估）。</p>
       <div class="example"><span class="tag">吸烟案例</span>　产前吸烟暴露对新生儿出生体重的效应：SMD ≈ −0.2 ~ −0.3（小-中等），但出生体重以克计时对应数百克——SMD 的大小还需换回原单位解读。</div>
+    </div>
+
+    <div class="card term">
+      <h3><span class="abbr">证据金字塔</span> <span class="en">Evidence Hierarchy / Pyramid</span></h3>
+      <p class="def">按<strong>内部效度</strong>（控制混杂与偏倚的能力）对研究设计排序的启发式。越靠上，结论越可信地归因于暴露/干预本身。</p>
+      <div class="pyramid" aria-label="证据金字塔示意图">
+        <div class="tier t1">系统综述 / 荟萃分析</div>
+        <div class="tier t2">RCT</div>
+        <div class="tier t3">队列研究</div>
+        <div class="tier t4">病例对照</div>
+        <div class="tier t5">横断面研究</div>
+        <div class="tier t6">病例报告 / 系列</div>
+        <div class="tier t7">专家意见 / 机制推理</div>
+      </div>
+      <div class="example"><span class="tag">吸烟案例</span>　吸烟-肺癌的因果确立不是靠某一层的单一研究，而是<strong>多层证据一致指向同一方向</strong>：病例对照（Doll &amp; Hill 1950）→ 50 年前瞻队列 → 各国独立重复 → 戒断实验证据 → 机制（致癌物鉴定）。1964 年美国卫生总监报告敢于下结论，依据的正是这种跨层收敛——这比任何单层研究都硬。</div>
+      <div class="misread"><span class="tag">常见误读</span>　①「金字塔顶 = 真理」——做得差的荟萃分析（垃圾进垃圾出，见 I²）不如做得好的队列；金字塔排序的是<strong>设计的平均抗偏倚能力</strong>，不是单篇研究的质量。②「证据强度低 = 可以无视」——吸烟时代早期的病例对照证据曾长期是唯一可用证据。经典双向教训：观察性研究（护士健康研究等）曾认为激素替代疗法保护心脏，2002 年 WHI 随机试验反显示风险升高——金字塔排序有效；但史上同样有顶级 RCT 结论被更大规模试验推翻的场景。另注意：预印本未经同行评审，进入评估前需单独核查。</div>
+    </div>
+
+    <div class="card term">
+      <h3><span class="abbr">GRADE</span> 证据质量分级系统</h3>
+      <p class="def">现代临床指南的标准评级语言：将效应估计的<strong>确定性</strong>分为高/中/低/极低四档。从设计出发（RCT 从「高」起步、观察性研究从「低」起步），再按五个维度升降级：<strong>降级</strong>因素 = 偏倚风险、不一致性（I² 大）、间接性、不精确（CI 过宽）、发表偏倚；<strong>升级</strong>因素 = 巨大效应、量效关系、混杂反而低估效应。</p>
+      <div class="example"><span class="tag">吸烟案例</span>　Cochrane 对尼古丁替代疗法戒烟效果的系统综述：多次 RCT 一致、效应明确 → <strong>高确定性</strong>，指南据此强力推荐；而「被动吸烟致肺癌」的早期证据因间接性（暴露测量靠问卷）曾被降级讨论——评的是对估计的信心，需要多方证据累积才能升级。</div>
+      <div class="misread"><span class="tag">常见误读</span>　GRADE 评的是「我们对效应估计有多确信」，<strong>不是效果大小</strong>——「高确定性 + 效果微小」和「低确定性 + 效果巨大」是完全不同的临床处境。读指南时先看推荐强度（强/弱/条件性）再看背后证据等级，两者组合才是完整信息。</div>
     </div>
   </div>
 </section>
