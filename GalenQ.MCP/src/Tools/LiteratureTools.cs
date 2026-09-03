@@ -2,6 +2,7 @@ using System.ComponentModel;
 using GalenQ.Core.Arxiv;
 using GalenQ.Core.ClinicalTrials;
 using GalenQ.Core.EuropePmc;
+using GalenQ.Core.Hal;
 using GalenQ.Core.OpenAlex;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
@@ -17,18 +18,19 @@ internal class LiteratureTools
         ["clinicaltrials"] = new ClinicalTrialsService(_http),
         ["openalex"] = new OpenAlexService(_http),
         ["arxiv"] = new ArxivService(_http),
+        ["hal"] = new HalService(_http),
     };
 
     [McpServerTool]
-    [Description("Search scholarly literature; returns article titles, abstracts, authors and other details. Supported databases: pubmed, europepmc, clinicaltrials, openalex, arxiv")]
+    [Description("Search scholarly literature; returns article titles, abstracts, authors and other details. Supported databases: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal")]
     public async Task<string> SearchLiterature(
-        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv)")]
+        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal)")]
         string database,
         [Description("Search keywords, e.g. 'asthma treatment'")]
         string query,
         [Description("Maximum number of results (default 20)")]
         int maxResults = 20,
-        [Description("Sort order. Support varies by database: pubmed supports pub_date/relevance; europepmc supports pub_date/cited; clinicaltrials supports pub_date/relevance; openalex supports pub_date/cited/cited_recent. Leave empty for relevance.")]
+        [Description("Sort order. Support varies by database: pubmed supports pub_date/relevance; europepmc supports pub_date/cited; clinicaltrials supports pub_date/relevance; openalex supports pub_date/cited/cited_recent; hal supports newest/relevance. Leave empty for relevance.")]
         string? sort = null,
         [Description("Use AI semantic search (openalex only); best for natural-language descriptions")]
         bool semantic = false,
@@ -110,9 +112,9 @@ internal class LiteratureTools
     [McpServerTool]
     [Description("Fetch the full abstract details of a single article")]
     public async Task<string> FetchArticle(
-        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv)")]
+        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal)")]
         string database,
-        [Description("Article ID (PMID for PubMed)")]
+        [Description("Article ID (PMID for PubMed; hal-xxxxx, DOI or numeric docid for HAL)")]
         string id,
         [Description("Comma-separated list of PMIDs for batch fetch")]
         string? pmids = null)

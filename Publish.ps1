@@ -222,7 +222,9 @@ if ($successCount -gt 0) {
             Write-Host "      │   ├── pubmed.md" -ForegroundColor DarkGray
             Write-Host "      │   ├── europepmc.md" -ForegroundColor DarkGray
             Write-Host "      │   ├── clinicaltrials.md" -ForegroundColor DarkGray
-            Write-Host "      │   └── openalex.md" -ForegroundColor DarkGray
+            Write-Host "      │   ├── openalex.md" -ForegroundColor DarkGray
+            Write-Host "      │   ├── arxiv.md" -ForegroundColor DarkGray
+            Write-Host "      │   └── hal.md" -ForegroundColor DarkGray
             Write-Host "      └── SKILL.md" -ForegroundColor DarkGray
         }
     }

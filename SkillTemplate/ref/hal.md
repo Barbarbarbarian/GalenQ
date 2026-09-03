@@ -1,0 +1,91 @@
+# HAL Query Syntax
+
+Basic: `bin/GalenQ search hal "<query>"`
+
+HAL (hyper articles en ligne) is the French national open archive — 4.6M+ records, **all disciplines**, run by CCSD (CNRS). Free public Solr API, **no API key needed**. Its distinctive value: gray literature the journal-indexed databases never see — theses (188K), book chapters (410K), habilitation memoirs (HDR), reports. France's STEM output is mostly English; searching HAL does not require French. Content is mixed OA — some records are metadata-only (publisher embargo); the full text is often on hal.science even when the journal version is paywalled.
+
+## Automatic field scoping (default)
+
+Unqualified terms are auto-prefixed `title_t:` / `abstract_t:` as an OR-pair (`(title_t:urban OR abstract_t:urban)`) — HAL's bare default (edismax) searches every indexed field including keywords and full text, a pollution vector. `--fields title` maps to `title_t:` alone, `abstract` to `abstract_t:`. `--fields all` disables; `--explain` shows the rewrite.
+
+Passthrough (never touched): boolean `AND`/`OR`/`NOT`, any `field_s:`/`field_t:` token you write yourself (`authFullName_s:`, `docType_s:`, ...), bare years and year ranges, Solr range syntax (`producedDate_s:[2020 TO 2022]`), quoted phrases.
+
+Stopwords (`of`, `the`, ...) pass through bare — Solr's analyzers drop them at index time, so a field-scoped `of` would match nothing and kill the AND-chain (same failure mode as Europe PMC).
+
+## Year filtering (automatic)
+
+Year tokens become hard `producedDate_s:[Y TO Y]` ranges; `2020-2022` expands to the full span. `producedDate_s` ≈ publication date. Do not confuse it with `submittedDate_s` (repository deposit date) — journal articles are often deposited 1-2 years after print.
+
+## Sort options
+
+| Sort | Behavior |
+|---|---|
+| (default) | Relevance |
+| `newest` | Publication date (descending) |
+
+No citation data in HAL's index — `cited`/`cited_recent` and `--show-score` are unsupported (notice emitted). No retraction pipeline either (`retracted` is null ≠ clean; cross-check published versions via pubmed fetch).
+
+## Discipline dimensions
+
+- Per-result `topic` = most specific subdomain code (`1.sdv.mhep`), `field` = top-level display name, `domain` = null
+- `Fields:` distribution line / JSON `fields` map work as on openalex
+- `--field` scopes to a top-level domain via `domain_s:` (comma-separated values OR):
+
+| Friendly name | Code | ~Records |
+|---|---|---|
+| Social Sciences and Humanities (`social sciences`, `humanities`) | `0.shs` | 1.8M |
+| Life Sciences (`biology`) | `0.sdv` | 975K |
+| Computer Science | `0.info` | 475K |
+| Physics | `0.phys` | 455K |
+| Engineering Sciences (`engineering`) | `0.spi` | 425K |
+| Environmental Sciences (`environment`) | `0.sde` | 250K |
+| Chemistry | `0.chim` | 245K |
+| Earth, Universe and Space Sciences (`earth sciences`) | `0.sdu` | 180K |
+| Mathematics | `0.math` | 170K |
+| Cognitive Sciences (`cognitive science`) | `0.scco` | 80K |
+
+- `--exclude-field` (semicolon-separated) filters client-side
+- SHS is HAL's largest domain — where "who else cares about my topic" answers often live for social-science angles that openalex's metadata-only view covers thinly
+
+## Document types
+
+Per-result `document_type` (JSON) / `Type:` line (text) carries HAL's `docType_s`:
+
+| Code | Meaning | Notes |
+|---|---|---|
+| `ART` | Journal article | carries `journalTitle_s` (→ `journal` field, `--exclude-journal` works) |
+| `COMM` | Conference paper | |
+| `THESE` | PhD thesis | defended = reviewed gray literature |
+| `MEM` | Master's thesis | |
+| `COUV` | Book chapter (chapitre d'ouvrage) | |
+| `OUV` | Book (ouvrage) | the book-form scholarship of the SHS tradition |
+| `HDR` | Habilitation à diriger des recherches | mid-career accreditation memoir — a senior expert's whole-field synthesis; an underused review genre |
+| `REPORT` | Technical report | |
+| `UNDEFINED` | Unclassified deposit | quality varies |
+
+Limit a search: `docType_s:THESE`, `docType_s:COUV OR docType_s:OUV`, etc.
+
+## Boolean & fields
+
+`AND`/`OR`/`NOT` (uppercase). Solr field prefixes: `title_t:`/`abstract_t:` (scoped text), `authFullName_s:"Jean Dupont"` (author — **bare surnames are not auto-fallback** on HAL; write the explicit form), `domain_s:`, `docType_s:`, `arxivId_s:`, `producedDate_s:[2020 TO 2022]`.
+
+## Examples
+
+```bash
+# All-domain search (French SHS records surface naturally)
+bin/GalenQ search hal "urban sprawl social cohesion" --max 5
+
+# Collision lens: social sciences talking about a technical topic
+bin/GalenQ search hal "algorithmic decision-making" --field "social sciences" --max 5
+
+# Theses on a topic (defended, reviewed, often 200+ pages of synthesis)
+bin/GalenQ search hal "docType_s:THESE AND morphogenesis" --fields all --max 5
+
+# Recent year only
+bin/GalenQ search hal "protein language model 2025" --max 5
+
+# Fetch: DOI, hal id, or numeric docid all work
+bin/GalenQ fetch hal 10.1016/j.jtbi.2011.01.018
+bin/GalenQ fetch hal hal-00676095
+bin/GalenQ fetch hal 676095
+```

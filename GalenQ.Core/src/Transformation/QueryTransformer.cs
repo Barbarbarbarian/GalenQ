@@ -22,6 +22,9 @@ namespace GalenQ.Core.Transformation;
 ///    parens (<c>wheezing[tiab])</c>, not after (<c>wheezing)[tiab]</c> which is invalid);
 ///  - an Europe PMC qualified group (<c>TITLE:(gene therapy)</c>) passes through whole —
 ///    per-word injection inside it would corrupt the grouping.
+///  - HAL follows the same rules with lowercase <c>title_t:</c>/<c>abstract_t:</c> prefixes;
+///    any <c>field_s:</c>/<c>field_t:</c> token (authFullName_s:, docType_s:, ...) passes
+///    through, as do the structural tokens of Solr range syntax ([2020, TO, 2022]).
 /// </summary>
 public static class QueryTransformer
 {
@@ -38,6 +41,12 @@ public static class QueryTransformer
 
     // Europe PMC field prefix, e.g. TITLE:, ABSTRACT:, EXT_ID:, TITLE_ABS: (uppercase + underscore).
     private static readonly Regex EpmcFieldPrefix = new(@"^[A-Z][A-Z_0-9]*:", RegexOptions.Compiled);
+
+    // HAL Solr field prefix, e.g. title_t:, abstract_t:, authFullName_s:, docType_s:.
+    private static readonly Regex HalFieldPrefix = new(@"^[A-Za-z_][A-Za-z_0-9]*_[ts]:", RegexOptions.Compiled);
+
+    // HAL qualified-group opener, e.g. title_t:( — same protection as the EPMC group form.
+    private static readonly Regex HalQualifiedGroup = new(@"^[A-Za-z_][A-Za-z_0-9]*_[ts]:\(+", RegexOptions.Compiled);
 
     // Bare years 1900-2099 — pass through so date intent isn't reinterpreted as a tiab literal.
     private static readonly Regex BareYear = new(@"^(?:19|20)\d{2}$", RegexOptions.Compiled);
@@ -203,6 +212,37 @@ public static class QueryTransformer
         return Rewrite(query, (leading, core, trailing) => leading + prefix + core + trailing);
     }
 
+    /// <summary>HAL: prefix unqualified terms with title_t:/abstract_t: (Solr field scoping).</summary>
+    public static string ForHal(string query, FieldScope scope)
+    {
+        var prefix = scope switch
+        {
+            FieldScope.Title => "title_t:",
+            FieldScope.Abstract => "abstract_t:",
+            _ => null,
+        };
+        if (scope == FieldScope.All) return query;
+
+        // Solr's field analyzers drop stopwords at index time, so a field-scoped "of"/"the"
+        // matches nothing and kills AND-chains (the same failure EPMC showed live — passthrough
+        // is the safe side). No author fallback: HAL author search runs on authFullName_s and a
+        // bare-surname fallback is unverified; ref/hal.md teaches the explicit form instead.
+        return Rewrite(query, (leading, core, trailing) =>
+        {
+            if (EpmcStopWords.Contains(core)) return $"{leading}{core}{trailing}";
+            return scope == FieldScope.TitleAbstract
+                ? $"{leading}(title_t:{core} OR abstract_t:{core}){trailing}"
+                : $"{leading}{prefix}{core}{trailing}";
+        }, IsHalStructural);
+    }
+
+    /// <summary>Tokens belonging to Solr range syntax (<c>[2020</c>, <c>TO</c>, <c>2022]</c>)
+    /// that must never be field-scoped.</summary>
+    private static bool IsHalStructural(string core) =>
+        core.Equals("TO", StringComparison.Ordinal)
+        || (core.StartsWith('[') && int.TryParse(core.TrimStart('['), out _))
+        || (core.EndsWith(']') && int.TryParse(core.TrimEnd(']'), out _));
+
     private static bool IsPassthrough(string core)
     {
         if (core.Length == 0) return true;
@@ -210,20 +250,20 @@ public static class QueryTransformer
         if (Operators.Contains(core)) return true;
         // Lone parens/brackets from spaced boolean queries — tagging would corrupt the syntax.
         if (PurePunctuation.IsMatch(core)) return true;
-        // Already carries a PubMed [tag] or an Europe PMC FIELD: qualifier.
-        if (PubmedTagSuffix.IsMatch(core) || EpmcFieldPrefix.IsMatch(core)) return true;
+        // Already carries a PubMed [tag], an Europe PMC FIELD: or a HAL field_t: qualifier.
+        if (PubmedTagSuffix.IsMatch(core) || EpmcFieldPrefix.IsMatch(core) || HalFieldPrefix.IsMatch(core)) return true;
         // Bare year or year range — see class remarks.
         if (BareYear.IsMatch(core) || BareYearRange.IsMatch(core)) return true;
         return false;
     }
 
-    private static string Rewrite(string query, Func<string, string, string, string> placeQualifier)
+    private static string Rewrite(string query, Func<string, string, string, string> placeQualifier, Func<string, bool>? extraPassthrough = null)
     {
         if (string.IsNullOrWhiteSpace(query)) return query;
 
         var rewritten = new List<string>();
         var anyChanged = false;
-        var groupDepth = 0; // >0 while inside an Europe PMC FIELD:( ... ) group
+        var groupDepth = 0; // >0 while inside a user-qualified FIELD:( ... ) group
 
         foreach (Match m in TokenRegex.Matches(query))
         {
@@ -237,7 +277,7 @@ public static class QueryTransformer
                 continue;
             }
 
-            if (EpmcQualifiedGroup.IsMatch(token))
+            if (EpmcQualifiedGroup.IsMatch(token) || HalQualifiedGroup.IsMatch(token))
             {
                 // Qualified group opener — pass through, then track nesting until it closes.
                 rewritten.Add(token);
@@ -250,7 +290,7 @@ public static class QueryTransformer
             var core = d.Groups[2].Value;
             var trailing = d.Groups[3].Value;
 
-            if (IsPassthrough(core))
+            if (IsPassthrough(core) || (extraPassthrough is not null && extraPassthrough(core)))
             {
                 rewritten.Add(token);
                 continue;

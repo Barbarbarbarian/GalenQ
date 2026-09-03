@@ -9,6 +9,7 @@ using GalenQ.Core.EuropePmc;
 using GalenQ.Core.ClinicalTrials;
 using GalenQ.Core.OpenAlex;
 using GalenQ.Core.Arxiv;
+using GalenQ.Core.Hal;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -19,15 +20,15 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order. Support varies by database: pubmed=pub_date,relevance; europepmc=pub_date,cited; clinicaltrials=pub_date,relevance; openalex=pub_date,cited,cited_recent. Unrecognized values fall back to relevance with a notice. See 'galenq databases'." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order. Support varies by database: pubmed=pub_date,relevance; europepmc=pub_date,cited; clinicaltrials=pub_date,relevance; openalex=pub_date,cited,cited_recent; hal=newest,relevance. Unrecognized values fall back to relevance with a notice. See 'galenq databases'." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
 var showScoreOpt = new Option<bool>("--show-score") { Description = "openalex only — print a per-result citation line (total + last 3y). No effect on pubmed/europepmc/clinicaltrials (those APIs don't return citation counts)." };
 var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ => "tiab", Description = "Field scope for unqualified terms (L1 rewrite): tiab (default, title+abstract — kills most cross-domain pollution) | title | abstract | all (legacy full-field escape hatch). Already-qualified terms ([tiab], TITLE:, ...) are never touched." };
 var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Semicolon-separated (names may contain commas); comma still works for comma-free lists. Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
-var fieldOpt = new Option<string?>("--field") { Description = "openalex only — scope results to a discipline: friendly name ('computer science'), bare id ('17') or 'fields/17'; comma-separated values OR together. Cross-discipline discovery: search bio vocabulary with --field 'computer science' to find who else is working on your topic. Not combinable with --semantic (notice emitted; filter client-side instead). See 'galenq databases' for the field list." };
-var excludeFieldOpt = new Option<string?>("--exclude-field") { Description = "openalex only — semicolon-separated field names to exclude client-side (exact match). Semicolon because OpenAlex field names contain commas (e.g. 'Biochemistry, Genetics and Molecular Biology')." };
+var fieldOpt = new Option<string?>("--field") { Description = "openalex/arxiv/hal — scope results to a discipline: friendly name ('computer science'), bare id ('17', '0.sdv'); comma-separated values OR together. Cross-discipline discovery: search bio vocabulary with --field 'computer science' to find who else is working on your topic. Not combinable with --semantic (notice emitted; filter client-side instead). See 'galenq databases' for the field list." };
+var excludeFieldOpt = new Option<string?>("--exclude-field") { Description = "openalex/arxiv/hal — semicolon-separated field names to exclude client-side (exact match). Semicolon because OpenAlex field names contain commas (e.g. 'Biochemistry, Genetics and Molecular Biology')." };
 var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts. Errors in JSON mode emit {\"error\", \"exit_code\"}." };
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
@@ -119,22 +120,22 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     if (fieldRaw is not null || excludeFields.Count > 0)
     {
-        if (db != "openalex" && db != "arxiv")
+        if (db != "openalex" && db != "arxiv" && db != "hal")
         {
-            warnings.Add($"--field/--exclude-field are only supported by openalex and arxiv, ignoring for '{db}'.");
+            warnings.Add($"--field/--exclude-field are only supported by openalex, arxiv and hal, ignoring for '{db}'.");
             excludeFields.Clear();
         }
         else if (fieldRaw is not null)
         {
             var values = fieldRaw
                 .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var ids = db == "arxiv"
-                ? values.Select(ArxivGroups.Resolve).ToList()
+            var ids = db == "arxiv" ? values.Select(ArxivGroups.Resolve).ToList()
+                : db == "hal" ? values.Select(HalDomains.Resolve).ToList()
                 : values.Select(OpenAlexFields.Resolve).ToList();
             if (ids.Any(id => id is null))
             {
-                var known = db == "arxiv"
-                    ? string.Join(", ", ArxivGroups.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+                var known = db == "arxiv" ? string.Join(", ", ArxivGroups.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+                    : db == "hal" ? string.Join(", ", HalDomains.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
                     : string.Join(", ", OpenAlexFields.ByName.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
                 var msg = $"Unknown --field value '{fieldRaw}'. Use a field/group name or a bare id. Known fields: {known}.";
                 Console.Error.WriteLine(msg);
@@ -297,6 +298,8 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Console.WriteLine($"Authors: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " et al." : "")}");
         if (article.Journal is not null)
             Console.WriteLine($"Journal: {article.Journal}");
+        else if (article.DocumentType is not null)
+            Console.WriteLine($"Type: {article.DocumentType}");
         if (article.PublicationDate is not null)
             Console.WriteLine($"Date: {article.PublicationDate}");
         if (article.Doi is not null)
@@ -390,6 +393,8 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
                 Console.WriteLine($"Authors: {string.Join(", ", article.Authors)}");
             if (article.Journal is not null)
                 Console.WriteLine($"Journal: {article.Journal}");
+            else if (article.DocumentType is not null)
+                Console.WriteLine($"Type: {article.DocumentType}");
             if (article.PublicationDate is not null)
                 Console.WriteLine($"Date: {article.PublicationDate}");
             if (article.Doi is not null)
@@ -442,6 +447,11 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("    sorts: relevance, pub_date | fields: tiab→abs:/title→ti: | retraction: no");
     Console.WriteLine("    discipline: --field by group (computer science, mathematics, physics, quantitative biology, ...) + fields distribution");
     Console.WriteLine("    also: year auto-filter → submittedDate range | no citation data (no cited sorts)");
+    Console.WriteLine("  hal               HAL — French national open archive, all disciplines + theses/book chapters/reports (CCSD)");
+    Console.WriteLine("    sorts: relevance, newest | fields: tiab→title_t:/abstract_t: | retraction: no");
+    Console.WriteLine("    discipline: --field by domain (social sciences, life sciences, computer science, ...) + fields distribution");
+    Console.WriteLine("    also: per-result document_type (ART/THESE/COUV/HDR/...), year auto-filter → producedDate range");
+    Console.WriteLine("    note: no citation data (no cited sorts) | gray literature: theses, habilitation memoirs, reports");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -454,6 +464,7 @@ static ILiteratureService? CreateService(string db)
         "clinicaltrials" => new ClinicalTrialsService(new HttpClient()),
         "openalex" => new OpenAlexService(new HttpClient()),
         "arxiv" => new ArxivService(new HttpClient()),
+        "hal" => new HalService(new HttpClient()),
         _ => null,
     };
 }
@@ -484,6 +495,7 @@ static string[] FallbackDatabases(string db) => db.ToLowerInvariant() switch
     "openalex" => ["europepmc", "pubmed"],
     "clinicaltrials" => ["pubmed", "europepmc"],
     "arxiv" => ["openalex", "europepmc"],
+    "hal" => ["openalex", "europepmc"],
     _ => ["europepmc"],
 };
 
@@ -526,6 +538,7 @@ static string WebUiUrl(string db, string query)
         "clinicaltrials" => $"https://clinicaltrials.gov/search?term={q}",
         "openalex" => $"https://api.openalex.org/works?search={q}",
         "arxiv" => $"https://arxiv.org/search/?query={q}&searchtype=all",
+        "hal" => $"https://hal.science/search/index/?q={q}",
         _ => $"https://www.google.com/search?q={q}",
     };
 }
@@ -560,6 +573,7 @@ static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars) =
     Field = a.Field,
     Domain = a.Domain,
     RelatedWorks = a.RelatedWorks,
+    DocumentType = a.DocumentType,
     Flags = [],
 };
 
@@ -594,6 +608,14 @@ static string SuggestQueryRewrite(string query, string db)
               only: 'Corkin amnesic patient' hits papers that 'Corkin what is new...' cannot.
             -Add --sort cited for highly-cited work, --sort pub_date for the newest.
             -Try openalex for broader coverage and citation-based ranking.
+          """,
+        "hal" => """
+          Tips for a better HAL query:
+            -Use --field 'social sciences' (or another domain) to stay in-discipline; HAL mixes
+              all fields and the bare default search can pull distant domains.
+            -Author search: 'authFullName_s:"Jean Dupont"' — bare surnames are not auto-fallback.
+            -Limit to a document type: 'docType_s:THESE' (theses), COUV (book chapters), HDR.
+            -A year token (e.g. 2025) auto-becomes a producedDate range filter.
           """,
         _ => "Try simplifying your query, using fewer filters, or switching to a different database (see 'galenq databases').",
     };
@@ -666,6 +688,9 @@ public sealed class JsonArticle
 
     /// <summary>OpenAlex algorithmic neighbours (short IDs), often cross-domain.</summary>
     [JsonPropertyName("related_works")] public IReadOnlyList<string> RelatedWorks { get; init; } = [];
+
+    /// <summary>HAL docType_s (ART, COMM, THESE, COUV, OUV, HDR, ...). Null on other databases.</summary>
+    [JsonPropertyName("document_type")] public string? DocumentType { get; init; }
 
     /// <summary>Reserved for future per-result flags (L2 domain-drift etc.); always empty now.</summary>
     [JsonPropertyName("flags")] public List<string> Flags { get; init; } = [];

@@ -150,4 +150,54 @@ public class QueryTransformerTests
         Assert.Equal("(TITLE_ABS:loss OR AUTH:loss) of (TITLE_ABS:memory OR AUTH:memory)",
             QueryTransformer.ForEuropePmc("loss of memory", FieldScope.TitleAbstract));
     }
+
+    // --- HAL --- (Solr dialect: lowercase title_t:/abstract_t: prefixes, no author fallback)
+
+    [Theory]
+    [InlineData("morphogenesis", "(title_t:morphogenesis OR abstract_t:morphogenesis)")]
+    [InlineData("CRISPR AND gene", "(title_t:CRISPR OR abstract_t:CRISPR) AND (title_t:gene OR abstract_t:gene)")]
+    [InlineData("(asthma OR wheezing)", "((title_t:asthma OR abstract_t:asthma) OR (title_t:wheezing OR abstract_t:wheezing))")]
+    public void Hal_PrefixesUnqualifiedTerms(string input, string expected)
+        => Assert.Equal(expected, QueryTransformer.ForHal(input, FieldScope.TitleAbstract));
+
+    [Fact]
+    public void Hal_TitleAndAbstractScopes()
+    {
+        Assert.Equal("title_t:asthma", QueryTransformer.ForHal("asthma", FieldScope.Title));
+        Assert.Equal("abstract_t:asthma", QueryTransformer.ForHal("asthma", FieldScope.Abstract));
+    }
+
+    [Fact]
+    public void Hal_AllScopeIsIdentity()
+    {
+        var q = "asthma children";
+        Assert.Equal(q, QueryTransformer.ForHal(q, FieldScope.All));
+    }
+
+    [Fact]
+    public void Hal_PreservesExistingSolrQualifiers()
+    {
+        var q = "title_t:(gene therapy) AND authFullName_s:\"Jean Dupont\" AND docType_s:THESE";
+        Assert.Equal(q, QueryTransformer.ForHal(q, FieldScope.TitleAbstract));
+    }
+
+    [Fact]
+    public void Hal_PassesThroughYearsAndSolrRangeSyntax()
+    {
+        // Bare years and year ranges — same date-intent protection as the other adapters.
+        Assert.Equal("(title_t:asthma OR abstract_t:asthma) 2020-2025",
+            QueryTransformer.ForHal("asthma 2020-2025", FieldScope.TitleAbstract));
+        // Structural tokens of a hand-written Solr range ([2020, TO, 2022]) stay untouched.
+        Assert.Equal("(title_t:morphogenesis OR abstract_t:morphogenesis) AND producedDate_s:[2020 TO 2022]",
+            QueryTransformer.ForHal("morphogenesis AND producedDate_s:[2020 TO 2022]", FieldScope.TitleAbstract));
+    }
+
+    [Fact]
+    public void Hal_StopWordsPassThroughBare()
+    {
+        // Same rationale as EPMC: Solr analyzers drop stopwords, so a field-scoped "of"
+        // matches nothing and kills AND-chains.
+        Assert.Equal("(title_t:loss OR abstract_t:loss) of (title_t:memory OR abstract_t:memory)",
+            QueryTransformer.ForHal("loss of memory", FieldScope.TitleAbstract));
+    }
 }

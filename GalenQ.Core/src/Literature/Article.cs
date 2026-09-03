@@ -36,5 +36,9 @@ public class Article
     /// domains. Empty on other databases.</summary>
     public IReadOnlyList<string> RelatedWorks { get; init; } = [];
 
+    /// <summary>The repository's own document type — HAL docType_s (ART, COMM, THESE, COUV,
+    /// OUV, HDR, ...). Null on other databases.</summary>
+    public string? DocumentType { get; init; }
+
     public required string Database { get; init; }
 }
