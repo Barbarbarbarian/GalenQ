@@ -22,6 +22,10 @@ galenq search pubmed "asthma treatment" --max 10
 galenq search europepmc "long covid" --max 20 --sort cited
 galenq search openalex "machine learning" --max 5
 
+# 跨库合并检索：并行扇出 5 个文献库，按各库相关性名次轮转交错，DOI/标题去重
+galenq search all "protein folding" --max 15
+galenq search all "protein folding" --databases pubmed,openalex,arxiv --json
+
 # AI 语义搜索（仅 openalex，适合整句自然语言查询）
 galenq search openalex "how does the brain predict words during conversation" --semantic
 
@@ -40,6 +44,10 @@ galenq databases
 # 只检索元数据（不含摘要）
 galenq search pubmed "topic" --max 5 --no-abstract
 ```
+
+### 跨库合并检索（`search all`）
+
+`galenq search all "<query>"` 并行扇出到 PubMed、Europe PMC、OpenAlex、arXiv、HAL 五个文献库（ClinicalTrials.gov 是注册库、记录几乎没有 DOI，不参与合并），按各库相关性名次轮转交错合并，再跨库去重（同 DOI，或归一化标题匹配且年份相差 ≤1）。重复记录不会直接消失——保留记录会**吸收**另一方的元数据（PubMed 记录获得 OpenAlex 的引用数和学科标签，OpenAlex 记录获得 PMID），撤稿信号跨库**取或**（PubMed 的撤稿标记会传导到同一 DOI 的 OpenAlex 记录）。每条结果带 `sources` 来源（如 `[pubmed+openalex]`），合并后的学科分布即跨学科信号。单库失败降级进 `warnings[]`；全部失败退出码 **2**，合并后零结果退出码 **3**。`--databases pubmed,openalex` 收窄扇出范围；`--field` 按各库自己的分类体系独立解析（某库不认识则该库跳过过滤并发警告）。
 
 ## 项目结构
 

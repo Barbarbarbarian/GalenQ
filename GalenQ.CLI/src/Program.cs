@@ -17,7 +17,7 @@ var rootCmd = new RootCommand("GalenQ — academic literature search tool");
 
 // search command
 var searchCmd = new Command("search", "Search academic literature");
-var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc)" };
+var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc) or 'all' for cross-database merged search" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
 var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order. Support varies by database: pubmed=pub_date,relevance; europepmc=pub_date,cited; clinicaltrials=pub_date,relevance; openalex=pub_date,cited,cited_recent; hal=newest,relevance. Unrecognized values fall back to relevance with a notice. See 'galenq databases'." };
@@ -29,6 +29,7 @@ var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ =
 var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Semicolon-separated (names may contain commas); comma still works for comma-free lists. Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
 var fieldOpt = new Option<string?>("--field") { Description = "openalex/arxiv/hal — scope results to a discipline: friendly name ('computer science'), bare id ('17', '0.sdv'); comma-separated values OR together. Cross-discipline discovery: search bio vocabulary with --field 'computer science' to find who else is working on your topic. Not combinable with --semantic (notice emitted; filter client-side instead). See 'galenq databases' for the field list." };
 var excludeFieldOpt = new Option<string?>("--exclude-field") { Description = "openalex/arxiv/hal — semicolon-separated field names to exclude client-side (exact match). Semicolon because OpenAlex field names contain commas (e.g. 'Biochemistry, Genetics and Molecular Biology')." };
+var databasesOpt = new Option<string?>("--databases") { Description = "all mode only — comma-separated subset of the literature databases to fan out to (pubmed,europepmc,openalex,arxiv,hal). Default: all five. clinicaltrials is excluded from merged search (registry records rarely carry DOIs — search it directly)." };
 var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts. Errors in JSON mode emit {\"error\", \"exit_code\"}." };
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
@@ -45,6 +46,7 @@ searchCmd.Options.Add(fieldsOpt);
 searchCmd.Options.Add(excludeJournalOpt);
 searchCmd.Options.Add(fieldOpt);
 searchCmd.Options.Add(excludeFieldOpt);
+searchCmd.Options.Add(databasesOpt);
 searchCmd.Options.Add(jsonOpt);
 searchCmd.Options.Add(explainOpt);
 searchCmd.Options.Add(verboseOpt);
@@ -100,6 +102,17 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var excludedJournals = SplitNames(excludeJournalRaw);
     // Semicolon preferred: journal names can contain commas ("Hematology (Amsterdam, Netherlands)").
     // Comma stays as a fallback for backward compatibility when no semicolon is present.
+
+    // Cross-database merged search: parallel fan-out + round-robin interleave + DOI/title
+    // dedup. Its validation (per-database discipline taxonomies, subset selection) differs
+    // enough from the single-database path to justify a dedicated entry point.
+    if (db.Equals("all", StringComparison.OrdinalIgnoreCase))
+    {
+        return await MergedSearchAsync(query, max, sort, brief, semantic, showScore, offset, fields.Value, fieldsRaw,
+            excludedJournals, parseResult.GetValue(fieldOpt),
+            parseResult.GetValue(excludeFieldOpt), parseResult.GetValue(databasesOpt),
+            json, explain, maxAbstractChars, warnings);
+    }
 
     if (excludedJournals.Count > 0 && (db == "clinicaltrials" || db == "arxiv"))
     {
@@ -293,31 +306,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     {
         var idLabel = article.Pmid ?? article.Id;
         Console.WriteLine($"--- {idLabel} ---");
-        Console.WriteLine($"Title: {article.Title}{RetractionMarker(article)}");
-        if (article.Authors.Length > 0)
-            Console.WriteLine($"Authors: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " et al." : "")}");
-        if (article.Journal is not null)
-            Console.WriteLine($"Journal: {article.Journal}");
-        else if (article.DocumentType is not null)
-            Console.WriteLine($"Type: {article.DocumentType}");
-        if (article.PublicationDate is not null)
-            Console.WriteLine($"Date: {article.PublicationDate}");
-        if (article.Doi is not null)
-            Console.WriteLine($"DOI: {article.Doi}");
-        // Quality signal line. OpenAlex carries cited_by_count; show as a dedicated line so an
-        // outsider can spot low- vs high-impact work without reading the abstract.
-        if (showScore && article.CitedByCount.HasValue)
-        {
-            var scoreLine = article.CitedByCountRecent.HasValue
-                ? $"Citations: {article.CitedByCount.Value} total ({article.CitedByCountRecent.Value} in last 3y)"
-                : $"Citations: {article.CitedByCount.Value} total";
-            Console.WriteLine(scoreLine);
-        }
-        if (!brief)
-            Console.WriteLine(article.Abstract is not null
-                ? $"\nAbstract:\n{TruncateAbstract(article.Abstract, maxAbstractChars)}"
-                : "\n(No abstract available)");
-        Console.WriteLine();
+        PrintArticleBody(article, brief, showScore, maxAbstractChars);
     }
     return ExitOk;
 });
@@ -433,6 +422,9 @@ var databasesCmd = new Command("databases", "List supported databases and per-da
 databasesCmd.SetAction(_ =>
 {
     Console.WriteLine("Supported databases:");
+    Console.WriteLine("  all               Cross-database merged search — parallel fan-out, round-robin interleave, DOI/title dedup");
+    Console.WriteLine("    databases: pubmed + europepmc + openalex + arxiv + hal (clinicaltrials excluded: registry records rarely carry DOIs)");
+    Console.WriteLine("    also: --databases subset | per-result sources + merged fields distribution | --offset unsupported (interleaved pages are not stable)");
     Console.WriteLine("  pubmed           PubMed — biomedical literature (NCBI)");
     Console.WriteLine("    sorts: pub_date, relevance | fields: tiab[tiab]/title/abstract | retraction: yes");
     Console.WriteLine("  europepmc         Europe PMC — biomedical literature + preprints (EMBL-EBI)");
@@ -467,6 +459,268 @@ static ILiteratureService? CreateService(string db)
         "hal" => new HalService(new HttpClient()),
         _ => null,
     };
+}
+
+// Cross-database merged search (`search all`): fan out to the literature databases in
+// parallel, interleave each database's relevance rank round-robin, dedup by DOI/title.
+// Exit semantics: all databases failed → 2 (network); any succeeded but zero merged
+// results → 3 (no results); per-database failures degrade gracefully into warnings.
+static async Task<int> MergedSearchAsync(
+    string query, int max, string? sort, bool brief, bool semantic, bool showScore, int offset,
+    FieldScope fields, string? fieldsRaw, List<string> excludedJournals,
+    string? fieldRaw, string? excludeFieldRaw, string? databasesRaw,
+    bool json, bool explain, int? maxAbstractChars, List<string> warnings)
+{
+    // --databases: subset of the literature fan-out set.
+    List<string> databases;
+    if (string.IsNullOrWhiteSpace(databasesRaw))
+    {
+        databases = [.. MergedSearchService.LiteratureDatabases];
+    }
+    else
+    {
+        var wanted = databasesRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => d.ToLowerInvariant()).Distinct().ToList();
+        var unknown = wanted
+            .Where(w => !MergedSearchService.LiteratureDatabases.Contains(w, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (unknown.Count > 0)
+        {
+            var msg = $"Unknown --databases value(s): {string.Join(", ", unknown)}. Merged search fans out to: {string.Join(", ", MergedSearchService.LiteratureDatabases)}. clinicaltrials is a registry — search it directly.";
+            Console.Error.WriteLine(msg);
+            PrintJsonError(json, msg, ExitUsage);
+            return ExitUsage;
+        }
+        databases = wanted;
+    }
+
+    // Discipline scoping: each database has its own taxonomy, so the same friendly name is
+    // resolved independently per database — unknown in one means "skip the filter there",
+    // not a hard error (field names legitimately differ: arXiv 'physics' vs OpenAlex
+    // 'Physics and Astronomy'). Resolving nowhere is a hard error.
+    IReadOnlyDictionary<string, DisciplineScope>? discipline = null;
+    var excludeFields = (excludeFieldRaw ?? "")
+        .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .ToList();
+    var disciplineDbs = databases.Where(d => d is "openalex" or "arxiv" or "hal").ToList();
+    if (fieldRaw is not null || excludeFields.Count > 0)
+    {
+        if (disciplineDbs.Count == 0)
+        {
+            warnings.Add("--field/--exclude-field apply to openalex/arxiv/hal only; none selected, ignoring.");
+            excludeFields.Clear();
+        }
+        else if (fieldRaw is null)
+        {
+            discipline = disciplineDbs.ToDictionary(d => d, d => new DisciplineScope(null, excludeFields));
+        }
+        else
+        {
+            var values = fieldRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var scopes = new Dictionary<string, DisciplineScope>();
+            foreach (var dbName in disciplineDbs)
+            {
+                var ids = (dbName switch
+                {
+                    "arxiv" => values.Select(ArxivGroups.Resolve),
+                    "hal" => values.Select(HalDomains.Resolve),
+                    _ => values.Select(OpenAlexFields.Resolve),
+                }).ToList();
+                if (ids.Any(id => id is null))
+                {
+                    warnings.Add($"--field value '{fieldRaw}' unknown to {dbName} (each database has its own taxonomy) — filter not applied there.");
+                    scopes[dbName] = new DisciplineScope(null, excludeFields);
+                }
+                else
+                {
+                    scopes[dbName] = new DisciplineScope(string.Join("|", ids!), excludeFields);
+                }
+            }
+            if (scopes.Values.All(s => s.IncludeField is null))
+            {
+                var msg = $"Unknown --field value '{fieldRaw}': not found in the openalex, arxiv or hal taxonomies. See 'galenq databases'.";
+                Console.Error.WriteLine(msg);
+                PrintJsonError(json, msg, ExitUsage);
+                return ExitUsage;
+            }
+            discipline = scopes;
+        }
+    }
+
+    if (semantic)
+        warnings.Add("--semantic applies to openalex only; the other databases use keyword search.");
+    if (semantic && fields != FieldScope.All)
+        warnings.Add("--semantic bypasses field scoping on openalex (query sent as-is).");
+    if (showScore)
+        warnings.Add("--show-score surfaces citation lines for openalex-sourced results only (other databases carry no citation data).");
+    if (offset > 0)
+        warnings.Add("--offset is not supported in merged mode (interleaved pages are not stable); ignored.");
+    if (excludedJournals.Count > 0 && databases.Contains("arxiv"))
+        warnings.Add("--exclude-journal has no effect on arxiv (no journal metadata); applied to the other databases.");
+    if (max <= 0)
+    {
+        warnings.Add($"--max {max} must be positive, using default 20.");
+        max = 20;
+    }
+
+    using var http = new HttpClient();
+    var service = MergedSearchService.CreateDefault(http);
+    var result = await service.SearchAsync(new MergedSearchRequest
+    {
+        Query = query,
+        MaxResults = max,
+        Sort = sort,
+        Semantic = semantic,
+        Fields = fields,
+        ExcludedJournals = excludedJournals,
+        Discipline = discipline,
+        Databases = databases,
+    });
+
+    // Per-database notices and failures degrade into warnings (JSON: warnings[] + databases[]).
+    foreach (var outcome in result.Databases)
+    {
+        if (outcome.Error is not null)
+            warnings.Add(outcome.Error);
+        if (outcome.Notice is not null)
+            warnings.Add($"{outcome.Database}: {outcome.Notice}");
+    }
+
+    if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
+        warnings.Add("sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
+
+    if (!result.AnySucceeded)
+    {
+        var msg = $"All {result.Databases.Count} databases failed — likely a network issue or rate-limit window.";
+        var hint = $"""
+            {msg} Fallback options:
+              1. Wait and retry — rate-limit windows typically clear within minutes.
+              2. Narrow the fan-out: galenq search all "{query}" --databases pubmed,openalex
+              3. Search one database directly: galenq search pubmed "{query}"
+            """;
+        Console.Error.WriteLine(msg);
+        Console.Error.WriteLine(hint);
+        PrintJsonError(json, msg, ExitNetwork, hint);
+        return ExitNetwork;
+    }
+
+    if (explain)
+    {
+        Console.Error.WriteLine("Query rewrite (L1, per database):");
+        Console.Error.WriteLine($"  original: {query}");
+        Console.Error.WriteLine($"  fields  : {fieldsRaw}");
+        foreach (var o in result.Databases.Where(o => o.Succeeded))
+            Console.Error.WriteLine($"  {o.Database,-10}: {o.RewrittenQuery ?? query}");
+    }
+
+    if (result.Articles.Count == 0)
+    {
+        var suggestions = databases.Take(2).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
+        warnings.Add("No results found.");
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
+            {
+                Db = "all",
+                Query = query,
+                Total = 0,
+                Results = [],
+                Warnings = warnings,
+                Databases = ToJsonDatabases(result),
+                Deduped = 0,
+            }, CliJsonContext.Default.JsonSearchOutput));
+        }
+        else
+        {
+            foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+            foreach (var s in suggestions) Console.Error.WriteLine($"Try: {s}");
+            Console.Error.WriteLine(SuggestQueryRewrite(query, ""));
+        }
+        return ExitNoResults;
+    }
+
+    if (json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
+        {
+            Db = "all",
+            Query = query,
+            Total = result.Articles.Count,
+            Results = result.Articles
+                .Select(m => ToJsonArticle(m.Article, brief, maxAbstractChars, m.Sources))
+                .ToList(),
+            Warnings = warnings,
+            Fields = result.FieldDistribution,
+            Databases = ToJsonDatabases(result),
+            Deduped = result.DuplicatesDropped,
+        }, CliJsonContext.Default.JsonSearchOutput));
+        return ExitOk;
+    }
+
+    foreach (var w in warnings)
+        Console.Error.WriteLine($"Warning: {w}");
+
+    // Contribution counts: where each shown article FIRST appeared (duplicates credit their
+    // survivor's database) — so the per-database line sums to the shown count.
+    var contributed = result.Databases.ToDictionary(o => o.Database, _ => 0);
+    foreach (var m in result.Articles)
+        contributed[m.Sources[0]]++;
+    Console.WriteLine($"Merged search across {result.Databases.Count} databases (showing {result.Articles.Count}, {result.DuplicatesDropped} duplicate(s) collapsed)");
+    Console.WriteLine("Databases: " + string.Join(" · ", result.Databases.Select(o => $"{o.Database} {contributed[o.Database]}")));
+    if (result.FieldDistribution is { } dist && dist.Count > 0)
+    {
+        var line = string.Join(" · ", dist.OrderByDescending(kv => kv.Value)
+            .Select(kv => $"{kv.Key} {kv.Value}"));
+        Console.WriteLine($"Fields: {line}");
+    }
+    Console.WriteLine();
+    foreach (var m in result.Articles)
+    {
+        var idLabel = m.Article.Pmid ?? m.Article.Id;
+        var sourceLabel = string.Join("+", m.Sources);
+        Console.WriteLine($"--- [{sourceLabel}] {idLabel} ---");
+        PrintArticleBody(m.Article, brief, showScore, maxAbstractChars);
+    }
+    return ExitOk;
+}
+
+static List<JsonDatabaseOutcome> ToJsonDatabases(MergedSearchResult result) =>
+    result.Databases.Select(o => new JsonDatabaseOutcome
+    {
+        Database = o.Database,
+        Succeeded = o.Succeeded,
+        Returned = o.Returned,
+        Error = o.Error,
+    }).ToList();
+
+// Shared per-article text rendering (single-database and merged search paths).
+static void PrintArticleBody(Article article, bool brief, bool showScore, int? maxAbstractChars)
+{
+    Console.WriteLine($"Title: {article.Title}{RetractionMarker(article)}");
+    if (article.Authors.Length > 0)
+        Console.WriteLine($"Authors: {string.Join(", ", article.Authors.Take(3))}{(article.Authors.Length > 3 ? " et al." : "")}");
+    if (article.Journal is not null)
+        Console.WriteLine($"Journal: {article.Journal}");
+    else if (article.DocumentType is not null)
+        Console.WriteLine($"Type: {article.DocumentType}");
+    if (article.PublicationDate is not null)
+        Console.WriteLine($"Date: {article.PublicationDate}");
+    if (article.Doi is not null)
+        Console.WriteLine($"DOI: {article.Doi}");
+    // Quality signal line. OpenAlex carries cited_by_count; show as a dedicated line so an
+    // outsider can spot low- vs high-impact work without reading the abstract.
+    if (showScore && article.CitedByCount.HasValue)
+    {
+        var scoreLine = article.CitedByCountRecent.HasValue
+            ? $"Citations: {article.CitedByCount.Value} total ({article.CitedByCountRecent.Value} in last 3y)"
+            : $"Citations: {article.CitedByCount.Value} total";
+        Console.WriteLine(scoreLine);
+    }
+    if (!brief)
+        Console.WriteLine(article.Abstract is not null
+            ? $"\nAbstract:\n{TruncateAbstract(article.Abstract, maxAbstractChars)}"
+            : "\n(No abstract available)");
+    Console.WriteLine();
 }
 
 // Marker appended to the title line in plain-text output. Expression-of-concern gets its own,
@@ -554,7 +808,7 @@ static void PrintJsonError(bool json, string message, int exitCode, string? hint
     }, CliJsonContext.Default.JsonErrorOutput));
 }
 
-static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars) => new()
+static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars, IReadOnlyList<string>? sources = null) => new()
 {
     Id = a.Id,
     Pmid = a.Pmid,
@@ -575,6 +829,7 @@ static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars) =
     RelatedWorks = a.RelatedWorks,
     DocumentType = a.DocumentType,
     Flags = [],
+    Sources = sources?.ToList(),
 };
 
 // Outsiders rarely know to scope a query. When a search comes back empty (or, by extension,
@@ -651,6 +906,21 @@ public sealed class JsonSearchOutput
     /// <summary>Field → count distribution across the shown results (openalex only) —
     /// the cross-discipline signal.</summary>
     [JsonPropertyName("fields")] public IReadOnlyDictionary<string, int>? Fields { get; init; }
+
+    /// <summary>Merged mode only (db="all") — per-database outcome of the fan-out.</summary>
+    [JsonPropertyName("databases")] public List<JsonDatabaseOutcome>? Databases { get; init; }
+
+    /// <summary>Merged mode only — cross-database duplicates collapsed into earlier records.</summary>
+    [JsonPropertyName("deduped")] public int? Deduped { get; init; }
+}
+
+/// <summary>Per-database outcome of a merged (db="all") search fan-out.</summary>
+public sealed class JsonDatabaseOutcome
+{
+    [JsonPropertyName("database")] public string Database { get; init; } = "";
+    [JsonPropertyName("succeeded")] public bool Succeeded { get; init; }
+    [JsonPropertyName("returned")] public int Returned { get; init; }
+    [JsonPropertyName("error")] public string? Error { get; init; }
 }
 
 public sealed class JsonFetchOutput
@@ -697,6 +967,10 @@ public sealed class JsonArticle
 
     /// <summary>Reserved for future per-result flags (L2 domain-drift etc.); always empty now.</summary>
     [JsonPropertyName("flags")] public List<string> Flags { get; init; } = [];
+
+    /// <summary>Merged mode only — databases that returned this work (first = record shown,
+    /// later entries collapsed into it and enriched its metadata).</summary>
+    [JsonPropertyName("sources")] public List<string>? Sources { get; init; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

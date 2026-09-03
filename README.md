@@ -24,6 +24,11 @@ galenq search pubmed "asthma treatment" --max 10
 galenq search europepmc "long covid" --max 20 --sort cited
 galenq search openalex "machine learning" --max 5
 
+# Cross-database merged search: parallel fan-out to the 5 literature databases,
+# round-robin interleave, DOI/title dedup, per-result sources + merged fields distribution
+galenq search all "protein folding" --max 15
+galenq search all "protein folding" --databases pubmed,openalex,arxiv --json
+
 # AI semantic search (openalex only, paragraph-length queries)
 galenq search openalex "how does the brain predict words during conversation" --semantic
 
@@ -66,6 +71,10 @@ Unqualified terms in a query are **automatically scoped to title+abstract** (`--
 | openalex | `search=` → `filter=title_and_abstract.search:` | `--fields all` / `--semantic` |
 
 Exit codes: **0** success · **1** usage/syntax error · **2** network or rate-limit failure · **3** no results. Notices and warnings go to stderr (and into `warnings[]` with `--json`) — they never change the exit code.
+
+### Cross-database merged search (`search all`)
+
+`galenq search all "<query>"` fans out to PubMed, Europe PMC, OpenAlex, arXiv and HAL **in parallel** (ClinicalTrials.gov is excluded — a registry whose records rarely carry DOIs), interleaves each database's relevance rank round-robin, then collapses duplicates across databases (same DOI, or normalized-title match with years within 1). Duplicates don't just disappear: the surviving record is **enriched** with the other's metadata (a PubMed record gains OpenAlex citation counts and discipline; an OpenAlex record gains the PMID) and the retraction signal is **OR-ed across sources** — a PubMed retraction marks the same DOI's OpenAlex record too. Each result carries its `sources` (`[pubmed+openalex]`), and the merged fields distribution is the cross-discipline signal. Per-database failures degrade into `warnings[]`; all-failed exits **2**, zero merged results exits **3**. `--databases pubmed,openalex` narrows the fan-out; `--field` resolves independently in each database's own taxonomy (unknown in one → filter skipped there, warning emitted).
 
 ### Journal exclusion (`--exclude-journal`)
 

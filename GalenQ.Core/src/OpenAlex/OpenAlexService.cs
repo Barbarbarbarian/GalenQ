@@ -280,13 +280,9 @@ public class OpenAlexService : ILiteratureService
     }
 
     /// <summary>
-    /// Collapse duplicate records of the same work. Two heuristics, both conservative:
-    /// (a) identical non-null DOI — a definite duplicate;
-    /// (b) equal normalized title (≥20 chars, guarding generic "Editorial"-type titles) AND
-    ///     publication years within 1 — the arXiv-preprint/published pair pattern where DOIs
-    ///     differ (10.48550 vs the venue DOI).
-    /// The survivor is the record with the higher cited_by_count (tie: the one carrying journal
-    /// metadata, i.e. the published version).
+    /// Collapse duplicate records of the same work (detection heuristics in
+    /// <see cref="ArticleDeduplication"/>). The survivor is the record with the higher
+    /// cited_by_count (tie: the one carrying journal metadata, i.e. the published version).
     /// </summary>
     private static (List<Article> Collapsed, int Dropped) CollapseDuplicates(IReadOnlyList<Article> articles)
     {
@@ -313,28 +309,7 @@ public class OpenAlexService : ILiteratureService
         return (kept, dropped);
     }
 
-    private static bool AreDuplicates(Article a, Article b)
-    {
-        if (a.Doi is not null && b.Doi is not null &&
-            string.Equals(a.Doi, b.Doi, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var na = NormalizeTitle(a.Title);
-        var nb = NormalizeTitle(b.Title);
-        if (na.Length < 20 || !string.Equals(na, nb, StringComparison.Ordinal))
-            return false;
-
-        var ya = ParseYear(a.PublicationDate);
-        var yb = ParseYear(b.PublicationDate);
-        // Unknown year on either side: title equality is the evidence, don't disprove on year.
-        return ya is null || yb is null || Math.Abs(ya.Value - yb.Value) <= 1;
-    }
-
-    private static string NormalizeTitle(string? title) =>
-        title is null ? "" : new string(title.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-
-    private static int? ParseYear(string? date) =>
-        date is not null && date.Length >= 4 && int.TryParse(date[..4], out var y) ? y : null;
+    private static bool AreDuplicates(Article a, Article b) => ArticleDeduplication.AreDuplicates(a, b);
 
     /// <summary>
     /// Distribution of Field values across the final shown set — the cross-discipline signal
