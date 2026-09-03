@@ -215,8 +215,9 @@ public class PubMedServiceTests
         });
 
         Assert.NotNull(capturedUrl);
-        Assert.Contains("term=aggression%5Btiab%5D", capturedUrl); // %5B%5D == [ ]
-        Assert.Equal("aggression[tiab] AND \"violent offenders\"[tiab]", result.RewrittenQuery);
+        // Bare word carries the author-field fallback: (w[tiab] OR w[au]); phrase stays tiab-only.
+        Assert.Contains("term=%28aggression%5Btiab%5D%20OR%20aggression%5Bau%5D%29", capturedUrl);
+        Assert.Equal("(aggression[tiab] OR aggression[au]) AND \"violent offenders\"[tiab]", result.RewrittenQuery);
     }
 
     [Fact]
@@ -276,8 +277,9 @@ public class PubMedServiceTests
         });
 
         Assert.NotNull(capturedUrl);
-        // Server-side NOT clause: (base) NOT ("X"[Journal] OR "Y"[Journal]).
-        Assert.Contains("%5D%29%20NOT%20%28%22Gut%20microbes%22%5BJournal%5D%20OR%20%22Frontiers%20in%20microbiology%22%5BJournal%5D%29", capturedUrl);
+        // Server-side NOT clause: ((base-with-author-fallback)) NOT ("X"[Journal] OR "Y"[Journal]) —
+        // rewritten single word is already parenthesized, so the wrap adds a second pair.
+        Assert.Contains("%5Bau%5D%29%29%20NOT%20%28%22Gut%20microbes%22%5BJournal%5D%20OR%20%22Frontiers%20in%20microbiology%22%5BJournal%5D%29", capturedUrl);
         Assert.NotNull(result.RewrittenQuery);
         Assert.Contains("NOT (\"Gut microbes\"[Journal] OR \"Frontiers in microbiology\"[Journal])", result.RewrittenQuery);
     }

@@ -54,7 +54,17 @@ public static class QueryTransformer
 
     private static readonly HashSet<string> Operators = new(StringComparer.Ordinal) { "AND", "OR", "NOT" };
 
-    /// <summary>PubMed: append a field tag ([tiab]/[ti]/[ab]) to unqualified terms.</summary>
+    // EPMC silently drops these when UNQUALIFIED, but a field qualifier on them matches nothing
+    // (TITLE_ABS:of → 0 hits — verified live), killing every AND-chain that contains one.
+    // Pass them through bare so EPMC's own stopword handling deals with them.
+    private static readonly HashSet<string> EpmcStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "if", "in", "into",
+        "is", "it", "no", "not", "of", "on", "or", "such", "that", "the", "their", "then",
+        "there", "these", "they", "this", "to", "was", "will", "with",
+    };
+
+    /// <summary>PubMed: scope unqualified terms to [tiab]/[ti]/[ab].</summary>
     public static string ForPubMed(string query, FieldScope scope)
     {
         var tag = scope switch
@@ -66,8 +76,92 @@ public static class QueryTransformer
         };
         if (tag is null) return query;
 
-        return Rewrite(query, (leading, core, trailing) => leading + core + tag + trailing);
+        // PubMed phrase-tag semantics: a trailing [tag] attaches to the WHOLE contiguous bare-word
+        // run before it. 'Scoville WB[au]' is ONE author unit, 'loss of recent memory[ti]' is ONE
+        // title phrase, 'Nature Methods[Journal]' is ONE journal — splitting these into separately
+        // scoped tokens silently changes the query's meaning (and typically returns zero).
+        // Merge such runs into passthrough units BEFORE any scoping is applied.
+        var tokens = TokenRegex.Matches(query).Cast<Match>().Select(m => m.Value).ToList();
+        var emitted = new List<string>();
+        var run = new List<string>();
+
+        void FlushRun()
+        {
+            emitted.AddRange(run);
+            run.Clear();
+        }
+
+        foreach (var token in tokens)
+        {
+            if (PubmedTagSuffix.IsMatch(token))
+            {
+                // Attach the maximal bare-word run immediately before this tag. Operators,
+                // parentheses, years, quoted spans and other tagged tokens break attachment.
+                var attached = new List<string>();
+                while (run.Count > 0 && IsTagAttachable(run[^1]))
+                {
+                    attached.Insert(0, run[^1]);
+                    run.RemoveAt(run.Count - 1);
+                }
+                FlushRun();
+                attached.Add(token);
+                emitted.Add(string.Join(" ", attached));
+            }
+            else
+            {
+                if (!IsTagAttachable(token)) FlushRun();
+                run.Add(token);
+            }
+        }
+        FlushRun();
+
+        // Scope what remains: tagged units pass through; each leftover token keeps the original
+        // passthrough rules (operators, years, parens), and bare single words get the qualifier.
+        // The default tiab scope approximates PubMed's own automatic term mapping minus the noisy
+        // fields (journal, affiliation, MeSH) — bare words ALSO fall back to the author field, so
+        // citation-lookup queries with bare surnames ('Scoville Milner 1957 memory') still hit.
+        // Quoted phrases are content and stay tiab-only.
+        var outTokens = new List<string>();
+        var anyChanged = false;
+        foreach (var unit in emitted)
+        {
+            if (PubmedTagSuffix.IsMatch(unit))
+            {
+                outTokens.Add(unit);
+                continue;
+            }
+            var d = ParenDecompose.Match(unit);
+            var leading = d.Groups[1].Value;
+            var core = d.Groups[2].Value;
+            var trailing = d.Groups[3].Value;
+            if (IsPassthrough(core))
+            {
+                outTokens.Add(unit);
+                continue;
+            }
+            anyChanged = true;
+            outTokens.Add(scope == FieldScope.TitleAbstract && !core.Contains('"')
+                ? $"{leading}({core}[tiab] OR {core}[au]){trailing}"
+                : $"{leading}{core}{tag}{trailing}");
+        }
+
+        if (!anyChanged) return query;
+        return string.Join(" ", outTokens);
     }
+
+    /// <summary>A token can merge into a following [tag] unit: plain bare word, no operators,
+    /// punctuation, parentheses, quotes, year tokens or its own qualifiers.</summary>
+    private static bool IsTagAttachable(string token) =>
+        token.Length > 0
+        && !Operators.Contains(token)
+        && !PurePunctuation.IsMatch(token)
+        && !BareYear.IsMatch(token)
+        && !BareYearRange.IsMatch(token)
+        && !PubmedTagSuffix.IsMatch(token)
+        && !EpmcFieldPrefix.IsMatch(token)
+        && !token.Contains('"')
+        && !token.Contains('(')
+        && !token.Contains(')');
 
     /// <summary>Europe PMC: prefix unqualified terms with TITLE_ABS:/TITLE:/ABSTRACT:.</summary>
     public static string ForEuropePmc(string query, FieldScope scope)
@@ -81,7 +175,16 @@ public static class QueryTransformer
         };
         if (prefix is null) return query;
 
-        return Rewrite(query, (leading, core, trailing) => leading + prefix + core + trailing);
+        // Same author-fallback rationale as PubMed: 'Scoville Milner loss of recent memory...'
+        // with every word TITLE_ABS:-scoped is an AND that author names can never satisfy.
+        // Stopwords pass through bare — field-scoping them matches nothing on EPMC.
+        return Rewrite(query, (leading, core, trailing) =>
+        {
+            if (EpmcStopWords.Contains(core)) return $"{leading}{core}{trailing}";
+            return scope == FieldScope.TitleAbstract && !core.Contains('"')
+                ? $"{leading}(TITLE_ABS:{core} OR AUTH:{core}){trailing}"
+                : $"{leading}{prefix}{core}{trailing}";
+        });
     }
 
     /// <summary>arXiv: prefix unqualified terms with abs:/ti: (its search_query field prefixes).</summary>

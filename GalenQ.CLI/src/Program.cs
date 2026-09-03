@@ -228,7 +228,10 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     if (result.TotalCount == 0)
     {
-        var suggestion = $"galenq search {FallbackDatabase(db)} \"{query}\"";
+        // Cascading suggestions: if the first alternative also comes up empty, the chain continues
+        // (pubmed → europepmc → openalex …) so the agent gets the next two hops in one shot.
+        var suggestions = FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
+        var suggestion = suggestions.FirstOrDefault();
         var tips = SuggestQueryRewrite(query, db);
         if (json)
         {
@@ -248,7 +251,8 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         else
         {
             Console.Error.WriteLine("No results found.");
-            Console.Error.WriteLine($"Try: {suggestion}");
+            foreach (var s in suggestions)
+                Console.Error.WriteLine($"Try: {s}");
             Console.Error.WriteLine(tips);
         }
         return ExitNoResults;
@@ -470,13 +474,17 @@ static string? TruncateAbstract(string? text, int? maxChars)
     return text[..maxChars.Value] + "... [truncated]";
 }
 
-// Cross-database fallback suggestion for the no-results path (P2: copy-pasteable command).
-static string FallbackDatabase(string db) => db.ToLowerInvariant() switch
+// Cross-database fallback suggestions for the no-results path (copy-pasteable commands).
+// Chain: pubmed → europepmc → openalex (per biomed workflow), so an agent that misses twice
+// gets the next two hops printed in one shot.
+static string[] FallbackDatabases(string db) => db.ToLowerInvariant() switch
 {
-    "pubmed" => "europepmc",
-    "europepmc" => "pubmed",
-    "clinicaltrials" => "pubmed",
-    _ => "europepmc",
+    "pubmed" => ["europepmc", "openalex"],
+    "europepmc" => ["openalex", "pubmed"],
+    "openalex" => ["europepmc", "pubmed"],
+    "clinicaltrials" => ["pubmed", "europepmc"],
+    "arxiv" => ["openalex", "europepmc"],
+    _ => ["europepmc"],
 };
 
 // Journal names can contain commas ("Hematology (Amsterdam, Netherlands)") — prefer semicolons
@@ -496,10 +504,11 @@ static string BuildFallbackHint(string db, string query, bool throttled)
     var head = throttled
         ? "Rate-limited by the server (429/503) — usually a transient, IP-based window, not a query problem."
         : "Network-level failure.";
+    var alts = string.Join(" | ", FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\""));
     return $"""
         {head} Fallback options:
           1. Wait and retry — rate-limit windows typically clear within minutes.
-          2. Switch database: galenq search {FallbackDatabase(db)} "{query}"
+          2. Switch database: {alts}
           3. Agents: fetch the database directly with your browser/web-search/HTTP tools:
              {WebUiUrl(db, query)}
         """;
@@ -565,6 +574,9 @@ static string SuggestQueryRewrite(string query, string db)
             - Scope to title/abstract: 'CRISPR[Title/Abstract]' instead of just 'CRISPR'
             - Limit to a journal: 'Nature Methods[Journal]'
             - Combine with a year: '... AND 2026[PDAT]'
+            - Quoted phrase + field tag returned zero? PubMed only matches phrases that exist
+              in its phrase index — even exact paper titles can miss. Drop the quotes
+              (words AND automatically): '"Loss of recent memory"[ti]' → 'loss of recent memory[ti]'
             - Try europepmc or openalex instead — broader coverage, free full-text search.
           """,
         "openalex" => """
@@ -577,6 +589,9 @@ static string SuggestQueryRewrite(string query, string db)
         "europepmc" => """
           Tips for a better Europe PMC query:
             -Use plain language; full-text search across abstracts and (for OA) full text.
+            -Drop question words and punctuation tokens ('what', 'H.M') — titles like
+              "What's new..." are indexed tokenized and never match them; try the content words
+              only: 'Corkin amnesic patient' hits papers that 'Corkin what is new...' cannot.
             -Add --sort cited for highly-cited work, --sort pub_date for the newest.
             -Try openalex for broader coverage and citation-based ranking.
           """,

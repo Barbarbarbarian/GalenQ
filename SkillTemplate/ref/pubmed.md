@@ -4,7 +4,9 @@ Basic: `bin/GalenQ search pubmed "<query>"`
 
 ## Automatic field scoping (default)
 
-Unqualified terms are auto-tagged `[tiab]` (title+abstract) before the query is sent — this eliminates most cross-domain pollution (bare `aggression` returns oncology via full-field stemming; `aggression[tiab]` returns psychology). Already-qualified terms (`[ti]`, `[mh]`, `"a b"[tiab]`), boolean operators, and bare years pass through untouched. Use `--fields all` to disable scoping and send the query verbatim; `--explain` shows the rewrite.
+Unqualified **standalone** terms are scoped as `(term[tiab] OR term[au])` — PubMed's own automatic term mapping minus the noisy fields (journal, affiliation, MeSH), with an author-field fallback so bare surnames in citation-lookup queries still hit. Quoted phrases get `[tiab]` only. **Trailing tag units are never split**: `Scoville WB[au]`, `loss of recent memory[ti]`, `Nature Methods[Journal]` are single units in PubMed's grammar — GalenQ passes them through untouched. Already-qualified terms, boolean operators, and bare years also pass through. `--fields all` disables scoping entirely; `--explain` shows the rewrite.
+
+Known PubMed quirk: a **quoted phrase + field tag returns zero when the phrase is absent from PubMed's phrase index** — even exact paper titles can miss (`"Loss of recent memory"[ti]` → 0). Drop the quotes (words AND automatically): `loss of recent memory[ti]` → hits.
 
 ## Journal exclusion
 

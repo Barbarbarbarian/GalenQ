@@ -4,7 +4,9 @@ Basic: `bin/GalenQ search europepmc "<query>"`
 
 ## Automatic field scoping (default)
 
-Unqualified terms are auto-prefixed `TITLE_ABS:` (title+abstract) before the query is sent, cutting pollution from full-text/body matches. Already-qualified terms (`TITLE:`, `AUTH:`, qualified groups like `TITLE:(gene therapy)`), boolean operators, and bare years pass through untouched. Use `--fields all` to disable; `--explain` shows the rewrite.
+Unqualified terms become `(TITLE_ABS:term OR AUTH:term)` — title/abstract scoping with an author-field fallback, so natural citation-lookup queries ('Scoville Milner loss of recent memory...') hit via the author field. **Stopwords pass through bare**: EPMC drops them unqualified, but a field-scoped stopword (`TITLE_ABS:of`) matches NOTHING and kills the whole AND-chain. Already-qualified terms (`TITLE:`, `AUTH:`, groups like `TITLE:(gene therapy)`), boolean operators, and bare years pass through untouched. `--fields all` disables scoping; `--explain` shows the rewrite.
+
+Known EPMC tokenizer quirk: question words and punctuation tokens (`what`, `H.M`) never match tokenized titles ("What's new..." is not indexed as "what") — a query containing them can miss its target at ANY scoping level, including EPMC's own website. Drop them and keep the content words: 'Corkin amnesic patient' hits what 'Corkin what is new...' cannot.
 
 ## Journal exclusion
 
