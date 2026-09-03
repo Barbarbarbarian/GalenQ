@@ -272,4 +272,53 @@ public class MergedSearchServiceTests
         // Interleave respects the caller's ordering (openalex first here, not the default set's).
         Assert.Equal("o1", result.Articles[0].Article.Id);
     }
+
+    [Fact]
+    public async Task SearchAsync_SilentMajority_EmitsVocabularyDriftNotice()
+    {
+        // The vocabulary-miss pattern: biomedical databases succeed but return 0 while the
+        // engineering-flavored databases answer — the query wording isn't their terminology.
+        var service = Service(
+            Ok("pubmed"),
+            Ok("europepmc"),
+            Ok("openalex", A("openalex", "o1", doi: "10.1/o1")),
+            Ok("arxiv", A("arxiv", "a1", doi: "10.1/a1")),
+            Ok("hal"));
+
+        var result = await service.SearchAsync(new() { Query = "framing" });
+
+        Assert.NotNull(result.Notice);
+        Assert.Contains("pubmed, europepmc, hal", result.Notice);
+        Assert.Contains("vocabulary", result.Notice);
+        Assert.Equal(2, result.Articles.Count);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AllDatabasesAnswer_NoDriftNotice()
+    {
+        var service = Service(
+            Ok("pubmed", A("pubmed", "p1", doi: "10.1/p1")),
+            Ok("europepmc", A("europepmc", "e1", doi: "10.1/e1")),
+            Ok("openalex", A("openalex", "o1", doi: "10.1/o1")));
+
+        var result = await service.SearchAsync(new() { Query = "q", Databases = ["pubmed", "europepmc", "openalex"] });
+
+        Assert.Null(result.Notice);
+    }
+
+    [Fact]
+    public async Task SearchAsync_SingleSilentDatabase_NoDriftNotice()
+    {
+        // One silent database is ordinary (topic genuinely outside its scope), not drift.
+        var service = Service(
+            Ok("pubmed", A("pubmed", "p1", doi: "10.1/p1")),
+            Ok("europepmc", A("europepmc", "e1", doi: "10.1/e1")),
+            Ok("openalex", A("openalex", "o1", doi: "10.1/o1")),
+            Ok("arxiv", A("arxiv", "a1", doi: "10.1/a1")),
+            Ok("hal"));
+
+        var result = await service.SearchAsync(new() { Query = "q" });
+
+        Assert.Null(result.Notice);
+    }
 }

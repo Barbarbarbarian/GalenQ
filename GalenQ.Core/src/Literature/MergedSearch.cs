@@ -70,6 +70,11 @@ public sealed class MergedSearchResult
 
     public required IReadOnlyList<MergedDatabaseOutcome> Databases { get; init; }
 
+    /// <summary>Fan-out level notice. Currently: vocabulary-drift detection — when several
+    /// databases succeed but return 0 while others answer, the query wording likely does not
+    /// match those databases' native terminology.</summary>
+    public string? Notice { get; init; }
+
     /// <summary>Distribution of Article.Field values (source-native labels, not crosswalked)
     /// across the merged set — the cross-discipline signal.</summary>
     public IReadOnlyDictionary<string, int>? FieldDistribution { get; init; }
@@ -201,12 +206,25 @@ public sealed class MergedSearchService
             .Select(e => new MergedArticle { Article = e.Article, Sources = e.Sources })
             .ToList();
 
+        // Vocabulary-drift detection: databases that succeed yet return nothing while others
+        // answer usually mean the query wording is not those databases' native terminology
+        // (e.g. a communication-studies phrase that never appears in biomedical titles).
+        // Two-or-more silent databases is the signal; a single silent one is ordinary.
+        var silent = responses.Where(r => r.Outcome.Succeeded && r.Articles.Count == 0)
+            .Select(r => r.Outcome.Database).ToList();
+        var answered = responses.Where(r => r.Outcome.Succeeded && r.Articles.Count > 0)
+            .Select(r => r.Outcome.Database).ToList();
+        var notice = silent.Count >= 2 && answered.Count > 0
+            ? $"{string.Join(", ", silent)} returned 0 results while {string.Join(", ", answered)} answered — the query vocabulary may not match the silent databases' terminology; consider retrying with field-specific wording."
+            : null;
+
         return new MergedSearchResult
         {
             Query = request.Query,
             Articles = articles,
             DuplicatesDropped = duplicates,
             Databases = responses.Select(r => r.Outcome).ToList(),
+            Notice = notice,
             FieldDistribution = ComputeFieldDistribution(articles.Select(a => a.Article).ToList()),
         };
     }

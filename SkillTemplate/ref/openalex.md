@@ -35,6 +35,8 @@ Collision workflow: search home-domain vocabulary and read the distribution → 
 
 `bin/GalenQ related openalex <W-id|DOI>` walks a work's `related_works` graph: fetches the seed, then batch-resolves its neighbours in one request. Results are **similarity-ordered** (OpenAlex's own ranking), not citation-ordered. Related works are **algorithmic neighbours** — similar works, often cross-domain — NOT citing/cited lists; a warning says so on every run.
 
+**When to use which**: `related` works best with a **specific method/tool seed** ("this exact algorithm, this dataset paper"). With **theory-term seeds** (generic concepts like "error-correcting code") the embedding neighbours drift on word surface — same-vocabulary works from unrelated domains. A high cross-field fraction triggers a drift warning; when it does (or preemptively for theory seeds), prefer `cited` — citers are bound to the seed by an actual citation, so precision is far higher.
+
 **Cross-domain marks**: neighbours whose `field` differs from the seed's are the bridge candidates. Text mode prints a `Cross-domain: N of M neighbours sit outside <seed field>: ...` line and tags each ` [CROSS-FIELD: ...]`; JSON adds `cross_fields` (field → count) and a `cross_field` flag per result.
 
 Workflow: search → pick a bridge candidate from the result list → `related openalex <its W-id>` → its neighbours sketch the neighbouring literature. The seed's id is the `id` field in `--json` output (`W...`); DOIs also resolve.

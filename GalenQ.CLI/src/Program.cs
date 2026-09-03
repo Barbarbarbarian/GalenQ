@@ -522,11 +522,15 @@ relatedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     }
 
     // Cross-domain annotation: neighbours in a different field than the seed are the bridge
-    // candidates — the cross-discipline inspiration signal, made explicit.
+    // candidates — the cross-discipline inspiration signal, made explicit. A HIGH cross-field
+    // fraction can also mean the embedding neighbours drifted on word surface (theory terms
+    // attract same-vocabulary works from other domains) — warn so noise isn't mistaken for bridges.
     var marked = DisciplineBridges.Mark(related.Seed, related.Related);
     var crossFields = DisciplineBridges.CrossFieldCounts(related.Seed, related.Related);
     var crossTotal = crossFields.Values.Sum();
     var fields = DisciplineBridges.FieldDistribution(related.Related);
+    if (crossTotal * 3 >= related.Related.Count * 2)
+        warnings.Add($"cross-field fraction is high ({crossTotal}/{related.Related.Count}) — this can also indicate topic drift (word-surface neighbours) rather than genuine bridges; verify candidates with 'galenq cited openalex <id>' before trusting them.");
 
     if (json)
     {
@@ -883,6 +887,8 @@ static async Task<int> MergedSearchAsync(
         if (outcome.Notice is not null)
             warnings.Add($"{outcome.Database}: {outcome.Notice}");
     }
+    if (result.Notice is not null)
+        warnings.Add(result.Notice);
 
     if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
         warnings.Add("sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
