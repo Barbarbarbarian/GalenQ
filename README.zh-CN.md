@@ -38,6 +38,10 @@ galenq fetch europepmc 42103518
 galenq fetch clinicaltrials NCT04108377
 galenq fetch openalex 10.1038/s41586-018-0094-2
 
+# 引文滚雪球：顺着 related_works 图走下去（仅 openalex；算法近邻、相似度序——不是引用/被引列表）
+galenq related openalex W3161425918
+galenq related openalex 10.1038/s41586-021-03534-y --json
+
 # 列出支持的数据库
 galenq databases
 

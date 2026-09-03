@@ -6,6 +6,10 @@ using GalenQ.Core.Transformation;
 
 namespace GalenQ.Core.OpenAlex;
 
+/// <summary>Result of a related-works lookup: the seed article plus its algorithmic
+/// neighbours, in OpenAlex's own similarity order (not citation order).</summary>
+public sealed record RelatedWorksResult(Article Seed, IReadOnlyList<Article> Related);
+
 public class OpenAlexService : ILiteratureService
 {
     private const string BaseUrl = "https://api.openalex.org";
@@ -395,6 +399,38 @@ public class OpenAlexService : ILiteratureService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Citation snowballing: fetch the seed work, then batch-resolve its related_works in one
+    /// request (<c>filter=openalex_id:W1|W2|...</c>). Results keep OpenAlex's similarity order —
+    /// the batch endpoint makes no ordering promise. Null = seed not found; empty Related =
+    /// the seed exists but has no recorded neighbours.
+    /// </summary>
+    public async Task<RelatedWorksResult?> FetchRelatedAsync(string id, int max = 10)
+    {
+        var seed = await FetchArticleAsync(id);
+        if (seed is null) return null;
+        if (seed.RelatedWorks.Count == 0)
+            return new RelatedWorksResult(seed, []);
+
+        var wanted = seed.RelatedWorks.Take(Math.Max(1, max)).ToList();
+        var url = $"{BaseUrl}/works?" +
+                  $"filter={Uri.EscapeDataString($"openalex_id:{string.Join("|", wanted)}")}" +
+                  $"&per_page={wanted.Count}" +
+                  $"&select={SelectFields}";
+        var json = await _http.GetStringWithRetryAsync(url);
+
+        using var doc = JsonDocument.Parse(json);
+        var byId = (doc.RootElement.TryGetProperty("results", out var results)
+                ? results.EnumerateArray().Select(w => ParseWorkFromElement(w, currentYear: DateTime.UtcNow.Year))
+                : [])
+            .GroupBy(a => a.Id, StringComparer.Ordinal) // defensive: duplicate ids in one page
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        // Restore the seed's related_works order — it is the similarity ranking.
+        var ordered = wanted.Where(byId.ContainsKey).Select(w => byId[w]).ToList();
+        return new RelatedWorksResult(seed, ordered);
     }
 
     private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice, bool recentMode, int currentYear, string? rewrittenQuery = null)

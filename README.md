@@ -53,6 +53,11 @@ galenq fetch europepmc 42103518
 galenq fetch clinicaltrials NCT04108377
 galenq fetch openalex 10.1038/s41586-018-0094-2
 
+# Citation snowballing: walk a work's related-works graph (openalex only;
+# algorithmic neighbours in similarity order — NOT citing/cited lists)
+galenq related openalex W3161425918
+galenq related openalex 10.1038/s41586-021-03534-y --json
+
 # List supported databases
 galenq databases
 

@@ -31,6 +31,12 @@ OpenAlex tags every work topic → field → domain. GalenQ exposes this for con
 
 Collision workflow: search home-domain vocabulary and read the distribution → re-run the same vocabulary with `--field <other-discipline>` → `--semantic` for vocabulary crossing, filter client-side. OpenAlex has no boolean operators — one bridging term per query.
 
+## Related works — snowballing
+
+`bin/GalenQ related openalex <W-id|DOI>` walks a work's `related_works` graph: fetches the seed, then batch-resolves its neighbours in one request. Results are **similarity-ordered** (OpenAlex's own ranking), not citation-ordered. Related works are **algorithmic neighbours** — similar works, often cross-domain — NOT citing/cited lists; a warning says so on every run.
+
+Workflow: search → pick a bridge candidate from the result list → `related openalex <its W-id>` → its neighbours sketch the neighbouring literature. The seed's id is the `id` field in `--json` output (`W...`); DOIs also resolve.
+
 Field names (26, also shown by `galenq databases`): Agricultural and Biological Sciences · Arts and Humanities · Biochemistry, Genetics and Molecular Biology · Business, Management and Accounting · Chemical Engineering · Chemistry · Computer Science · Decision Sciences · Dentistry · Earth and Planetary Sciences · Economics, Econometrics and Finance · Energy · Engineering · Environmental Science · Health Professions · Immunology and Microbiology · Materials Science · Mathematics · Medicine · Neuroscience · Nursing · Pharmacology, Toxicology and Pharmaceutics · Physics and Astronomy · Psychology · Social Sciences · Veterinary
 
 ## Boolean & Fields

@@ -417,6 +417,140 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 });
 rootCmd.Subcommands.Add(fetchCmd);
 
+// related command — citation snowballing: walk a work's OpenAlex related_works graph.
+// related_works are ALGORITHMIC neighbours (similar works, often cross-domain), not citing/cited
+// lists — the distinction is surfaced so nobody reads them as "who cited this".
+var relatedCmd = new Command("related", "Fetch a work's related works (OpenAlex algorithmic neighbours — snowballing entry point)");
+var relatedDbArg = new Argument<string>("database") { Description = "openalex (the only database exposing a related-works graph)" };
+var relatedIdArg = new Argument<string>("id") { Description = "OpenAlex work id (W...), DOI, or full openalex.org URL" };
+var relatedMaxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 10, Description = "Maximum related works (OpenAlex records ~10 per work)" };
+var relatedBriefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
+var relatedShowScoreOpt = new Option<bool>("--show-score") { Description = "Print per-result citation lines (total + last 3y)" };
+var relatedJsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout ({db, seed, results:[...]}), same article fields as search --json." };
+var relatedMaxAbstractOpt = new Option<int?>("--max-abstract-chars") { Description = "Truncate abstracts to N characters (append '... [truncated]')." };
+relatedCmd.Arguments.Add(relatedDbArg);
+relatedCmd.Arguments.Add(relatedIdArg);
+relatedCmd.Options.Add(relatedMaxOpt);
+relatedCmd.Options.Add(relatedBriefOpt);
+relatedCmd.Options.Add(relatedShowScoreOpt);
+relatedCmd.Options.Add(relatedJsonOpt);
+relatedCmd.Options.Add(relatedMaxAbstractOpt);
+relatedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
+{
+    var db = parseResult.GetValue(relatedDbArg)!;
+    var id = parseResult.GetValue(relatedIdArg)!;
+    var max = parseResult.GetValue(relatedMaxOpt);
+    var brief = parseResult.GetValue(relatedBriefOpt);
+    var showScore = parseResult.GetValue(relatedShowScoreOpt);
+    var json = parseResult.GetValue(relatedJsonOpt);
+    var maxAbstractChars = parseResult.GetValue(relatedMaxAbstractOpt);
+
+    if (!db.Equals("openalex", StringComparison.OrdinalIgnoreCase))
+    {
+        var msg = "related is openalex-backed (algorithmic related_works); other databases expose no related-works graph. Use: galenq related openalex <id>";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitUsage);
+        return ExitUsage;
+    }
+    if (max <= 0)
+    {
+        var msg = $"--max {max} must be positive.";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitUsage);
+        return ExitUsage;
+    }
+    if (maxAbstractChars is < 0)
+    {
+        var msg = $"Invalid --max-abstract-chars {maxAbstractChars}: must be >= 0.";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitUsage);
+        return ExitUsage;
+    }
+
+    RelatedWorksResult? related;
+    try
+    {
+        using var http = new HttpClient();
+        var service = new OpenAlexService(http);
+        related = await service.FetchRelatedAsync(id, max);
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        var msg = $"openalex request failed ({ex.GetType().Name}: {ex.Message}).";
+        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
+        var hint = BuildFallbackHint("openalex", id, throttled);
+        Console.Error.WriteLine(msg);
+        Console.Error.WriteLine(hint);
+        PrintJsonError(json, msg, ExitNetwork, hint);
+        return ExitNetwork;
+    }
+
+    if (related is null)
+    {
+        var msg = $"Article not found: {id}";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitNoResults);
+        return ExitNoResults;
+    }
+
+    var warnings = new List<string>
+    {
+        // The single most likely misreading: related_works ≠ citations.
+        "related_works are OpenAlex algorithmic neighbours (similar works, often cross-domain), not citing/cited lists.",
+    };
+
+    if (related.Related.Count == 0)
+    {
+        var msg = $"No related works recorded for {related.Seed.Id}.";
+        warnings.Add(msg);
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new JsonRelatedOutput
+            {
+                Db = "openalex",
+                Seed = ToJsonArticle(related.Seed, brief, maxAbstractChars),
+                Total = 0,
+                Results = [],
+                Warnings = warnings,
+            }, CliJsonContext.Default.JsonRelatedOutput));
+        }
+        else
+        {
+            foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+        }
+        return ExitNoResults;
+    }
+
+    if (json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new JsonRelatedOutput
+        {
+            Db = "openalex",
+            Seed = ToJsonArticle(related.Seed, brief, maxAbstractChars),
+            Total = related.Related.Count,
+            Results = related.Related.Select(a => ToJsonArticle(a, brief, maxAbstractChars)).ToList(),
+            Warnings = warnings,
+        }, CliJsonContext.Default.JsonRelatedOutput));
+        return ExitOk;
+    }
+
+    foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+    Console.WriteLine($"Seed: {related.Seed.Id} — {related.Seed.Title}");
+    var seedMeta = string.Join(", ", new[] { related.Seed.Journal, related.Seed.PublicationDate }
+        .Where(s => !string.IsNullOrEmpty(s)));
+    if (seedMeta.Length > 0)
+        Console.WriteLine($"  {seedMeta}");
+    Console.WriteLine($"Related works (showing {related.Related.Count}, similarity-ordered):");
+    Console.WriteLine();
+    foreach (var article in related.Related)
+    {
+        Console.WriteLine($"--- {article.Pmid ?? article.Id} ---");
+        PrintArticleBody(article, brief, showScore, maxAbstractChars);
+    }
+    return ExitOk;
+});
+rootCmd.Subcommands.Add(relatedCmd);
+
 // databases command — feature matrix so agents can pick the right tool programmatically.
 var databasesCmd = new Command("databases", "List supported databases and per-database features");
 databasesCmd.SetAction(_ =>
@@ -435,6 +569,7 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("    sorts: pub_date, cited, cited_recent | fields: tiab/title/abstract | retraction: no (use pubmed fetch)");
     Console.WriteLine("    discipline: --field/--exclude-field + per-result topic/field/domain + fields distribution");
     Console.WriteLine("    also: --semantic, --show-score, year auto-filter, related_works");
+    Console.WriteLine("    snowball: galenq related openalex <W-id|DOI> — algorithmic neighbours, similarity-ordered");
     Console.WriteLine("  arxiv             arXiv — preprints: physics, math, CS, statistics, quantitative biology (Cornell)");
     Console.WriteLine("    sorts: relevance, pub_date | fields: tiab→abs:/title→ti: | retraction: no");
     Console.WriteLine("    discipline: --field by group (computer science, mathematics, physics, quantitative biology, ...) + fields distribution");
@@ -929,6 +1064,21 @@ public sealed class JsonFetchOutput
     [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
 }
 
+public sealed class JsonRelatedOutput
+{
+    [JsonPropertyName("db")] public string Db { get; init; } = "";
+
+    /// <summary>The seed work the related-works graph was walked from.</summary>
+    [JsonPropertyName("seed")] public JsonArticle? Seed { get; init; }
+
+    [JsonPropertyName("total")] public int Total { get; init; }
+
+    /// <summary>Related works in OpenAlex similarity order (algorithmic neighbours, not citations).</summary>
+    [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
+
+    [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
+}
+
 public sealed class JsonErrorOutput
 {
     [JsonPropertyName("error")] public string Error { get; init; } = "";
@@ -976,5 +1126,6 @@ public sealed class JsonArticle
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(JsonSearchOutput))]
 [JsonSerializable(typeof(JsonFetchOutput))]
+[JsonSerializable(typeof(JsonRelatedOutput))]
 [JsonSerializable(typeof(JsonErrorOutput))]
 internal partial class CliJsonContext : JsonSerializerContext { }
