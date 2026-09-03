@@ -521,6 +521,13 @@ relatedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return ExitNoResults;
     }
 
+    // Cross-domain annotation: neighbours in a different field than the seed are the bridge
+    // candidates — the cross-discipline inspiration signal, made explicit.
+    var marked = DisciplineBridges.Mark(related.Seed, related.Related);
+    var crossFields = DisciplineBridges.CrossFieldCounts(related.Seed, related.Related);
+    var crossTotal = crossFields.Values.Sum();
+    var fields = DisciplineBridges.FieldDistribution(related.Related);
+
     if (json)
     {
         Console.WriteLine(JsonSerializer.Serialize(new JsonRelatedOutput
@@ -528,7 +535,10 @@ relatedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             Db = "openalex",
             Seed = ToJsonArticle(related.Seed, brief, maxAbstractChars),
             Total = related.Related.Count,
-            Results = related.Related.Select(a => ToJsonArticle(a, brief, maxAbstractChars)).ToList(),
+            Results = marked.Select(m => ToJsonArticle(m.Article, brief, maxAbstractChars,
+                flags: m.IsCrossField ? ["cross_field"] : null)).ToList(),
+            Fields = fields,
+            CrossFields = crossFields.Count > 0 ? crossFields : null,
             Warnings = warnings,
         }, CliJsonContext.Default.JsonRelatedOutput));
         return ExitOk;
@@ -541,15 +551,167 @@ relatedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     if (seedMeta.Length > 0)
         Console.WriteLine($"  {seedMeta}");
     Console.WriteLine($"Related works (showing {related.Related.Count}, similarity-ordered):");
+    if (fields is { Count: > 0 })
+        Console.WriteLine($"Fields: {string.Join(" · ", fields.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"))}");
+    if (crossTotal > 0)
+        Console.WriteLine($"Cross-domain: {crossTotal} of {related.Related.Count} neighbours sit outside {related.Seed.Field}: {string.Join(" · ", crossFields.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"))} — bridge candidates");
     Console.WriteLine();
-    foreach (var article in related.Related)
+    foreach (var m in marked)
     {
-        Console.WriteLine($"--- {article.Pmid ?? article.Id} ---");
-        PrintArticleBody(article, brief, showScore, maxAbstractChars);
+        var crossTag = m.IsCrossField ? $" [CROSS-FIELD: {m.Article.Field}]" : "";
+        Console.WriteLine($"--- {m.Article.Pmid ?? m.Article.Id}{crossTag} ---");
+        PrintArticleBody(m.Article, brief, showScore, maxAbstractChars);
     }
     return ExitOk;
 });
 rootCmd.Subcommands.Add(relatedCmd);
+
+// cited command — forward citation tracking: which works cite the seed, and (the point)
+// which FIELDS picked the idea up. Idea diffusion across disciplines.
+var citedCmd = new Command("cited", "Fetch works citing a seed work (openalex) — idea diffusion across fields");
+var citedDbArg = new Argument<string>("database") { Description = "openalex (the only database with an open citation graph)" };
+var citedIdArg = new Argument<string>("id") { Description = "OpenAlex work id (W...), DOI, or full openalex.org URL" };
+var citedMaxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 10, Description = "Maximum citing works (up to 200). Most-cited citers first — the influential adopters." };
+var citedBriefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
+var citedShowScoreOpt = new Option<bool>("--show-score") { Description = "Print per-result citation lines (total + last 3y)" };
+var citedJsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout ({db, seed, total, results, fields, cross_fields}, same article fields as search --json)." };
+var citedMaxAbstractOpt = new Option<int?>("--max-abstract-chars") { Description = "Truncate abstracts to N characters (append '... [truncated]')." };
+citedCmd.Arguments.Add(citedDbArg);
+citedCmd.Arguments.Add(citedIdArg);
+citedCmd.Options.Add(citedMaxOpt);
+citedCmd.Options.Add(citedBriefOpt);
+citedCmd.Options.Add(citedShowScoreOpt);
+citedCmd.Options.Add(citedJsonOpt);
+citedCmd.Options.Add(citedMaxAbstractOpt);
+citedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
+{
+    var db = parseResult.GetValue(citedDbArg)!;
+    var id = parseResult.GetValue(citedIdArg)!;
+    var max = parseResult.GetValue(citedMaxOpt);
+    var brief = parseResult.GetValue(citedBriefOpt);
+    var showScore = parseResult.GetValue(citedShowScoreOpt);
+    var json = parseResult.GetValue(citedJsonOpt);
+    var maxAbstractChars = parseResult.GetValue(citedMaxAbstractOpt);
+
+    if (!db.Equals("openalex", StringComparison.OrdinalIgnoreCase))
+    {
+        var msg = "cited is openalex-backed (the only open citation graph); other databases expose no citing-works query. Use: galenq cited openalex <id>";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitUsage);
+        return ExitUsage;
+    }
+    if (max <= 0 || max > 200)
+    {
+        var msg = $"--max {max} must be between 1 and 200.";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitUsage);
+        return ExitUsage;
+    }
+    if (maxAbstractChars is < 0)
+    {
+        var msg = $"Invalid --max-abstract-chars {maxAbstractChars}: must be >= 0.";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitUsage);
+        return ExitUsage;
+    }
+
+    CitedByResult? cited;
+    try
+    {
+        using var http = new HttpClient();
+        var service = new OpenAlexService(http);
+        cited = await service.FetchCitedAsync(id, max);
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        var msg = $"openalex request failed ({ex.GetType().Name}: {ex.Message}).";
+        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
+        var hint = BuildFallbackHint("openalex", id, throttled);
+        Console.Error.WriteLine(msg);
+        Console.Error.WriteLine(hint);
+        PrintJsonError(json, msg, ExitNetwork, hint);
+        return ExitNetwork;
+    }
+
+    if (cited is null)
+    {
+        var msg = $"Article not found: {id}";
+        Console.Error.WriteLine(msg);
+        PrintJsonError(json, msg, ExitNoResults);
+        return ExitNoResults;
+    }
+
+    var warnings = new List<string>
+    {
+        "citers are sorted by their own citation count (most influential adopters first), not by recency — recent adoption may be underrepresented in the top page.",
+    };
+
+    if (cited.Citations.Count == 0)
+    {
+        var msg = $"No citing works recorded for {cited.Seed.Id} (OpenAlex citation indexing lags — recent works take weeks to accumulate citers).";
+        warnings.Add(msg);
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new JsonCitedOutput
+            {
+                Db = "openalex",
+                Seed = ToJsonArticle(cited.Seed, brief, maxAbstractChars),
+                Total = 0,
+                Results = [],
+                Warnings = warnings,
+            }, CliJsonContext.Default.JsonCitedOutput));
+        }
+        else
+        {
+            foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+        }
+        return ExitNoResults;
+    }
+
+    // Cross-domain annotation: citers outside the seed's field are where the idea travelled —
+    // the diffusion signal. Cross-field counts + per-result flags.
+    var marked = DisciplineBridges.Mark(cited.Seed, cited.Citations);
+    var crossFields = DisciplineBridges.CrossFieldCounts(cited.Seed, cited.Citations);
+    var crossTotal = crossFields.Values.Sum();
+    var fields = DisciplineBridges.FieldDistribution(cited.Citations);
+
+    if (json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new JsonCitedOutput
+        {
+            Db = "openalex",
+            Seed = ToJsonArticle(cited.Seed, brief, maxAbstractChars),
+            Total = cited.TotalCount,
+            Results = marked.Select(m => ToJsonArticle(m.Article, brief, maxAbstractChars,
+                flags: m.IsCrossField ? ["cross_field"] : null)).ToList(),
+            Fields = fields,
+            CrossFields = crossFields.Count > 0 ? crossFields : null,
+            Warnings = warnings,
+        }, CliJsonContext.Default.JsonCitedOutput));
+        return ExitOk;
+    }
+
+    foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+    Console.WriteLine($"Seed: {cited.Seed.Id} — {cited.Seed.Title}");
+    var seedMeta = string.Join(", ", new[] { cited.Seed.Journal, cited.Seed.PublicationDate }
+        .Where(s => !string.IsNullOrEmpty(s)));
+    if (seedMeta.Length > 0)
+        Console.WriteLine($"  {seedMeta}");
+    Console.WriteLine($"Citing works (showing {cited.Citations.Count} of {cited.TotalCount}, most-cited first):");
+    if (fields is { Count: > 0 })
+        Console.WriteLine($"Fields: {string.Join(" · ", fields.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"))}");
+    if (crossTotal > 0)
+        Console.WriteLine($"Cross-domain: {crossTotal} of {cited.Citations.Count} citers sit outside {cited.Seed.Field}: {string.Join(" · ", crossFields.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"))} — where the idea travelled");
+    Console.WriteLine();
+    foreach (var m in marked)
+    {
+        var crossTag = m.IsCrossField ? $" [CROSS-FIELD: {m.Article.Field}]" : "";
+        Console.WriteLine($"--- {m.Article.Pmid ?? m.Article.Id}{crossTag} ---");
+        PrintArticleBody(m.Article, brief, showScore, maxAbstractChars);
+    }
+    return ExitOk;
+});
+rootCmd.Subcommands.Add(citedCmd);
 
 // databases command — feature matrix so agents can pick the right tool programmatically.
 var databasesCmd = new Command("databases", "List supported databases and per-database features");
@@ -570,6 +732,7 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("    discipline: --field/--exclude-field + per-result topic/field/domain + fields distribution");
     Console.WriteLine("    also: --semantic, --show-score, year auto-filter, related_works");
     Console.WriteLine("    snowball: galenq related openalex <W-id|DOI> — algorithmic neighbours, similarity-ordered");
+    Console.WriteLine("    diffusion: galenq cited openalex <W-id|DOI> — citing works by field; cross-field citers flagged");
     Console.WriteLine("  arxiv             arXiv — preprints: physics, math, CS, statistics, quantitative biology (Cornell)");
     Console.WriteLine("    sorts: relevance, pub_date | fields: tiab→abs:/title→ti: | retraction: no");
     Console.WriteLine("    discipline: --field by group (computer science, mathematics, physics, quantitative biology, ...) + fields distribution");
@@ -943,7 +1106,8 @@ static void PrintJsonError(bool json, string message, int exitCode, string? hint
     }, CliJsonContext.Default.JsonErrorOutput));
 }
 
-static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars, IReadOnlyList<string>? sources = null) => new()
+static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars,
+    IReadOnlyList<string>? sources = null, IReadOnlyList<string>? flags = null) => new()
 {
     Id = a.Id,
     Pmid = a.Pmid,
@@ -963,7 +1127,7 @@ static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars, I
     Domain = a.Domain,
     RelatedWorks = a.RelatedWorks,
     DocumentType = a.DocumentType,
-    Flags = [],
+    Flags = flags?.ToList() ?? [],
     Sources = sources?.ToList(),
 };
 
@@ -1073,8 +1237,37 @@ public sealed class JsonRelatedOutput
 
     [JsonPropertyName("total")] public int Total { get; init; }
 
-    /// <summary>Related works in OpenAlex similarity order (algorithmic neighbours, not citations).</summary>
+    /// <summary>Related works in OpenAlex similarity order (algorithmic neighbours, not citations).
+    /// Cross-field results carry flag "cross_field".</summary>
     [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
+
+    /// <summary>Field → count across the shown neighbours (native labels).</summary>
+    [JsonPropertyName("fields")] public IReadOnlyDictionary<string, int>? Fields { get; init; }
+
+    /// <summary>Field → count over neighbours OUTSIDE the seed's field — the bridge candidates.</summary>
+    [JsonPropertyName("cross_fields")] public IReadOnlyDictionary<string, int>? CrossFields { get; init; }
+
+    [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
+}
+
+public sealed class JsonCitedOutput
+{
+    [JsonPropertyName("db")] public string Db { get; init; } = "";
+
+    /// <summary>The seed work whose citers are listed.</summary>
+    [JsonPropertyName("seed")] public JsonArticle? Seed { get; init; }
+
+    /// <summary>Total citing works (the full population, not just the shown page).</summary>
+    [JsonPropertyName("total")] public int Total { get; init; }
+
+    /// <summary>Citing works, most-cited first. Cross-field results carry flag "cross_field".</summary>
+    [JsonPropertyName("results")] public List<JsonArticle> Results { get; init; } = [];
+
+    /// <summary>Field → count across the shown citers — the diffusion map.</summary>
+    [JsonPropertyName("fields")] public IReadOnlyDictionary<string, int>? Fields { get; init; }
+
+    /// <summary>Field → count over citers OUTSIDE the seed's field — where the idea travelled.</summary>
+    [JsonPropertyName("cross_fields")] public IReadOnlyDictionary<string, int>? CrossFields { get; init; }
 
     [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
 }
@@ -1127,5 +1320,6 @@ public sealed class JsonArticle
 [JsonSerializable(typeof(JsonSearchOutput))]
 [JsonSerializable(typeof(JsonFetchOutput))]
 [JsonSerializable(typeof(JsonRelatedOutput))]
+[JsonSerializable(typeof(JsonCitedOutput))]
 [JsonSerializable(typeof(JsonErrorOutput))]
 internal partial class CliJsonContext : JsonSerializerContext { }

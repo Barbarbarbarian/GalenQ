@@ -58,6 +58,10 @@ galenq fetch openalex 10.1038/s41586-018-0094-2
 galenq related openalex W3161425918
 galenq related openalex 10.1038/s41586-021-03534-y --json
 
+# Idea diffusion: who cites a work, grouped by field — cross-field citers flagged
+# ("where did this idea travel to" — the cross-discipline adoption signal)
+galenq cited openalex W3161425918 --max 20
+
 # List supported databases
 galenq databases
 

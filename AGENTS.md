@@ -67,7 +67,7 @@ GalenQ.sln
 | arXiv | `ArxivService` | Atom API (XML) | 无 key 体系（IP 级限流） | 组级 `--field`、submittedDate 年份过滤 |
 | HAL | `HalService` | Solr REST (JSON) | 否 | 域级 `--field`、`document_type`（THESE/COUV/HDR 等灰色文献）、producedDate 年份过滤 |
 
-## CLI 要点（0.8.x 表面）
+## CLI 要点（0.9.x 表面）
 
 ```bash
 galenq search <db> "<query>" [--max N] [--sort ...] [--fields tiab|title|abstract|all]
@@ -75,7 +75,8 @@ galenq search <db> "<query>" [--max N] [--sort ...] [--fields tiab|title|abstrac
                  [--exclude-journal "A;B"] [--show-score] [--semantic] [--max-abstract-chars N]
 galenq search all "<query>" [--databases pubmed,openalex,...]   # 跨库合并（其余选项同上）
 galenq fetch <db> <id> [--json] [--max-abstract-chars N]
-galenq related openalex <W-id|DOI>    # 引文滚雪球：related_works 图，相似度序（仅 openalex）
+galenq related openalex <W-id|DOI>    # 滚雪球：related_works 图，相似度序（仅 openalex）
+galenq cited openalex <W-id|DOI>      # 想法扩散：引用者按学科分布，跨域引用者打标（仅 openalex）
 galenq databases     # 逐库特性矩阵
 ```
 

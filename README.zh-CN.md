@@ -42,6 +42,9 @@ galenq fetch openalex 10.1038/s41586-018-0094-2
 galenq related openalex W3161425918
 galenq related openalex 10.1038/s41586-021-03534-y --json
 
+# 想法扩散：谁引用了这篇工作、按学科分布，跨域引用者打标（"这个想法流向了哪些学科"）
+galenq cited openalex W3161425918 --max 20
+
 # 列出支持的数据库
 galenq databases
 

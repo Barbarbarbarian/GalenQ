@@ -10,6 +10,10 @@ namespace GalenQ.Core.OpenAlex;
 /// neighbours, in OpenAlex's own similarity order (not citation order).</summary>
 public sealed record RelatedWorksResult(Article Seed, IReadOnlyList<Article> Related);
 
+/// <summary>Result of a forward-citation lookup: the seed plus the works citing it, the
+/// most-cited citers first. TotalCount is ALL citing works, not just the shown page.</summary>
+public sealed record CitedByResult(Article Seed, int TotalCount, IReadOnlyList<Article> Citations);
+
 public class OpenAlexService : ILiteratureService
 {
     private const string BaseUrl = "https://api.openalex.org";
@@ -431,6 +435,37 @@ public class OpenAlexService : ILiteratureService
         // Restore the seed's related_works order — it is the similarity ranking.
         var ordered = wanted.Where(byId.ContainsKey).Select(w => byId[w]).ToList();
         return new RelatedWorksResult(seed, ordered);
+    }
+
+    /// <summary>
+    /// Forward citation tracking — "where did this idea diffuse to": the works citing the seed
+    /// (<c>filter=cites:W...</c>), most-cited citers first (the influential adopters, not just
+    /// the latest). TotalCount is the full citing population; Citations is the shown page.
+    /// Null = seed not found.
+    /// </summary>
+    public async Task<CitedByResult?> FetchCitedAsync(string id, int max = 10)
+    {
+        var seed = await FetchArticleAsync(id);
+        if (seed is null) return null;
+
+        var url = $"{BaseUrl}/works?" +
+                  $"filter={Uri.EscapeDataString($"cites:{seed.Id}")}" +
+                  $"&sort={Uri.EscapeDataString("cited_by_count:desc")}" +
+                  $"&per_page={Math.Clamp(max, 1, 200)}" +
+                  $"&select={SelectFields}";
+        var json = await _http.GetStringWithRetryAsync(url);
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var count = root.TryGetProperty("meta", out var meta) && meta.TryGetProperty("count", out var countEl)
+            ? countEl.GetInt32()
+            : 0;
+        var citations = root.TryGetProperty("results", out var results)
+            ? results.EnumerateArray()
+                .Select(w => ParseWorkFromElement(w, currentYear: DateTime.UtcNow.Year))
+                .ToList()
+            : [];
+        return new CitedByResult(seed, count, citations);
     }
 
     private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice, bool recentMode, int currentYear, string? rewrittenQuery = null)
