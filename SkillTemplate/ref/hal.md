@@ -72,7 +72,8 @@ Limit a search: `docType_s:THESE`, `docType_s:COUV OR docType_s:OUV`, etc.
 **Accents and case — the rule depends on field type** (verified live; the official HAL API docs never mention this):
 
 - Content words — `title_t:`, `abstract_t:`, and the default full-index search — fold accents and case both ways: `title_t:Géopolitique` and `title_t:Geopolitique` return identical results (1367 = 1367).
-- `_s` string fields (`authFullName_s:`, `docType_s:`, ...) are **exact matches against the index form** — accents AND capitalization both matter: `authFullName_s:"Étienne Klein"` → 0, `"etienne klein"` → 0, `"ETIENNE KLEIN"` → 0; only `"Etienne Klein"` (unaccented, indexed capitalization) → 39. Write author names unaccented with normal proper-case capitalization.
+- `_s` string fields (`authFullName_s:`, `docType_s:`, ...) are **exact matches against the stored data** — accents AND capitalization both matter: `authFullName_s:"Étienne Klein"` → 0, `"etienne klein"` → 0, `"ETIENNE KLEIN"` → 0; only `"Etienne Klein"` (unaccented, proper case) → 39. Write author names unaccented with normal proper-case capitalization.
+  - Why: the stored author metadata is already unaccented ASCII (French deposit tradition of dropping accents on capitals) — of the 40 Étienne-Klein records, every stored form is `Etienne Klein`; zero carry the accent. HAL's web UI may render accented display names from its author authority file, but that layer is not what you search.
 
 **Homonyms are common**: distinct people share one full name (e.g. the CEA physicist Étienne Klein vs the INRAE population geneticist Etienne Klein — both in one result set). Disambiguate with domain scoping (`--field "physics"` won't help here since both register under French institutions' domains — prefer `domain_s:0.phys` inline) and check co-authors/institutions per result before citing.
 
