@@ -69,7 +69,10 @@ Limit a search: `docType_s:THESE`, `docType_s:COUV OR docType_s:OUV`, etc.
 
 `AND`/`OR`/`NOT` (uppercase). Solr field prefixes: `title_t:`/`abstract_t:` (scoped text), `authFullName_s:"Jean Dupont"` (author — **bare surnames are not auto-fallback** on HAL; write the explicit form), `domain_s:`, `docType_s:`, `arxivId_s:`, `producedDate_s:[2020 TO 2022]`.
 
-**Accented names**: query WITHOUT accents — `authFullName_s:"Etienne Klein"` matches Étienne Klein, but the accented form matches nothing (HAL folds accents at index time, not query time; verified live). Same for `é`/`è`/`ç` in titles you scope manually.
+**Accents and case — the rule depends on field type** (verified live; the official HAL API docs never mention this):
+
+- Content words — `title_t:`, `abstract_t:`, and the default full-index search — fold accents and case both ways: `title_t:Géopolitique` and `title_t:Geopolitique` return identical results (1367 = 1367).
+- `_s` string fields (`authFullName_s:`, `docType_s:`, ...) are **exact matches against the index form** — accents AND capitalization both matter: `authFullName_s:"Étienne Klein"` → 0, `"etienne klein"` → 0, `"ETIENNE KLEIN"` → 0; only `"Etienne Klein"` (unaccented, indexed capitalization) → 39. Write author names unaccented with normal proper-case capitalization.
 
 **Homonyms are common**: distinct people share one full name (e.g. the CEA physicist Étienne Klein vs the INRAE population geneticist Etienne Klein — both in one result set). Disambiguate with domain scoping (`--field "physics"` won't help here since both register under French institutions' domains — prefer `domain_s:0.phys` inline) and check co-authors/institutions per result before citing.
 

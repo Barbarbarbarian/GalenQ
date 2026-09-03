@@ -614,9 +614,9 @@ static string SuggestQueryRewrite(string query, string db)
             -Use --field 'social sciences' (or another domain) to stay in-discipline; HAL mixes
               all fields and the bare default search can pull distant domains.
             -Author search: 'authFullName_s:"Jean Dupont"' — bare surnames are not auto-fallback.
-            -Accented names: query WITHOUT accents — 'authFullName_s:"Etienne Klein"' matches
-              Étienne Klein, but the accented form 'Étienne' matches nothing (HAL folds accents
-              at index time, not query time).
+            -Author names are exact-matched on _s fields: strip accents AND keep proper
+              capitalization — 'authFullName_s:"Etienne Klein"' works; 'Étienne Klein' and
+              'etienne klein' both return zero. Content words are unaffected (accents fold).
             -Limit to a document type: 'docType_s:THESE' (theses), COUV (book chapters), HDR.
             -A year token (e.g. 2025) auto-becomes a producedDate range filter.
           """,
