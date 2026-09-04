@@ -10,6 +10,7 @@ using GalenQ.Core.ClinicalTrials;
 using GalenQ.Core.OpenAlex;
 using GalenQ.Core.Arxiv;
 using GalenQ.Core.Hal;
+using GalenQ.Core.InternetArchive;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -29,7 +30,7 @@ var fieldsOpt = new Option<string>("--fields", "-f") { DefaultValueFactory = _ =
 var excludeJournalOpt = new Option<string?>("--exclude-journal") { Description = "Journal names to exclude (user-driven negative feedback: exclude what you saw was junk last round). Semicolon-separated (names may contain commas); comma still works for comma-free lists. Exact match, case-insensitive. pubmed/europepmc exclude server-side; openalex filters client-side (page may be shorter)." };
 var fieldOpt = new Option<string?>("--field") { Description = "openalex/arxiv/hal — scope results to a discipline: friendly name ('computer science'), bare id ('17', '0.sdv'); comma-separated values OR together. Cross-discipline discovery: search bio vocabulary with --field 'computer science' to find who else is working on your topic. Not combinable with --semantic (notice emitted; filter client-side instead). See 'galenq databases' for the field list." };
 var excludeFieldOpt = new Option<string?>("--exclude-field") { Description = "openalex/arxiv/hal — semicolon-separated field names to exclude client-side (exact match). Semicolon because OpenAlex field names contain commas (e.g. 'Biochemistry, Genetics and Molecular Biology')." };
-var databasesOpt = new Option<string?>("--databases") { Description = "all mode only — comma-separated subset of the literature databases to fan out to (pubmed,europepmc,openalex,arxiv,hal). Default: all five. clinicaltrials is excluded from merged search (registry records rarely carry DOIs — search it directly)." };
+var databasesOpt = new Option<string?>("--databases") { Description = "all mode only — comma-separated subset of the literature databases to fan out to (pubmed,europepmc,openalex,arxiv,hal,ia). Default: all six. clinicaltrials is excluded from merged search (registry records rarely carry DOIs — search it directly)." };
 var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON on stdout (notices/warnings included in the payload). Pairs with --no-abstract to omit abstracts. Errors in JSON mode emit {\"error\", \"exit_code\"}." };
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
@@ -171,8 +172,10 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         warnings.Add($"--semantic is only supported by openalex, ignoring for '{db}'.");
     if (showScore && db != "openalex")
         warnings.Add($"--show-score currently surfaces signal only for openalex, continuing for '{db}'.");
-    if (fields != FieldScope.All && db == "clinicaltrials")
-        warnings.Add("--fields has no effect on clinicaltrials (keyword API), ignored.");
+    if (fields != FieldScope.All && (db == "clinicaltrials" || db == "ia"))
+        warnings.Add(db == "clinicaltrials"
+            ? "--fields has no effect on clinicaltrials (keyword API), ignored."
+            : "--fields has no effect on ia (full-text archive — whole-book text is the point; query sent verbatim).");
     if (semantic && fields != FieldScope.All)
         warnings.Add("--semantic bypasses field scoping (no field-scoped semantic endpoint); query sent as-is.");
 
@@ -384,6 +387,8 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
                 Console.WriteLine($"Journal: {article.Journal}");
             else if (article.DocumentType is not null)
                 Console.WriteLine($"Type: {article.DocumentType}");
+            if (article.MatchSnippet is not null)
+                Console.WriteLine($"Match: {article.MatchSnippet}");
             if (article.PublicationDate is not null)
                 Console.WriteLine($"Date: {article.PublicationDate}");
             if (article.Doi is not null)
@@ -726,7 +731,7 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine();
     Console.WriteLine("Supported databases:");
     Console.WriteLine("  all               Cross-database merged search — parallel fan-out, round-robin interleave, DOI/title dedup");
-    Console.WriteLine("    databases: pubmed + europepmc + openalex + arxiv + hal (clinicaltrials excluded: registry records rarely carry DOIs)");
+    Console.WriteLine("    databases: pubmed + europepmc + openalex + arxiv + hal + ia (clinicaltrials excluded: registry records rarely carry DOIs)");
     Console.WriteLine("    also: --databases subset | per-result sources + merged fields distribution | --offset unsupported (interleaved pages are not stable)");
     Console.WriteLine("  pubmed           PubMed — biomedical literature (NCBI)");
     Console.WriteLine("    sorts: pub_date, relevance | fields: tiab[tiab]/title/abstract | retraction: yes");
@@ -749,6 +754,10 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("    discipline: --field by domain (social sciences, life sciences, computer science, ...) + fields distribution");
     Console.WriteLine("    also: per-result document_type (ART/THESE/COUV/HDR/...), year auto-filter → producedDate range");
     Console.WriteLine("    note: no citation data (no cited sorts) | gray literature: theses, habilitation memoirs, reports");
+    Console.WriteLine("  ia                Internet Archive — full-text search INSIDE books & documents (public domain, theses, reports, gray literature)");
+    Console.WriteLine("    sorts: relevance | fields: none (whole-book full-text is the point; query verbatim) | retraction: no");
+    Console.WriteLine("    also: per-result match snippet with page ref (p.135: ...) | availability varies (read online vs lending-only)");
+    Console.WriteLine("    note: no citation data, no discipline taxonomy — pairs with openalex for metadata and hal for francophone archives");
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
@@ -762,6 +771,7 @@ static ILiteratureService? CreateService(string db)
         "openalex" => new OpenAlexService(new HttpClient()),
         "arxiv" => new ArxivService(new HttpClient()),
         "hal" => new HalService(new HttpClient()),
+        "ia" => new IaService(new HttpClient()),
         _ => null,
     };
 }
@@ -1010,6 +1020,8 @@ static void PrintArticleBody(Article article, bool brief, bool showScore, int? m
         Console.WriteLine($"Journal: {article.Journal}");
     else if (article.DocumentType is not null)
         Console.WriteLine($"Type: {article.DocumentType}");
+    if (article.MatchSnippet is not null)
+        Console.WriteLine($"Match: {article.MatchSnippet}");
     if (article.PublicationDate is not null)
         Console.WriteLine($"Date: {article.PublicationDate}");
     if (article.Doi is not null)
@@ -1057,6 +1069,7 @@ static string[] FallbackDatabases(string db) => db.ToLowerInvariant() switch
     "clinicaltrials" => ["pubmed", "europepmc"],
     "arxiv" => ["openalex", "europepmc"],
     "hal" => ["openalex", "europepmc"],
+    "ia" => ["openalex", "europepmc"],
     _ => ["europepmc"],
 };
 
@@ -1100,6 +1113,7 @@ static string WebUiUrl(string db, string query)
         "openalex" => $"https://api.openalex.org/works?search={q}",
         "arxiv" => $"https://arxiv.org/search/?query={q}&searchtype=all",
         "hal" => $"https://hal.science/search/index/?q={q}",
+        "ia" => $"https://archive.org/search?query={q}&sin=TXT",
         _ => $"https://www.google.com/search?q={q}",
     };
 }
@@ -1136,6 +1150,7 @@ static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars,
     Domain = a.Domain,
     RelatedWorks = a.RelatedWorks,
     DocumentType = a.DocumentType,
+    MatchSnippet = a.MatchSnippet,
     Flags = flags?.ToList() ?? [],
     Sources = sources?.ToList(),
 };
@@ -1182,6 +1197,16 @@ static string SuggestQueryRewrite(string query, string db)
               'etienne klein' both return zero. Content words are unaffected (accents fold).
             -Limit to a document type: 'docType_s:THESE' (theses), COUV (book chapters), HDR.
             -A year token (e.g. 2025) auto-becomes a producedDate range filter.
+          """,
+        "ia" => """
+          Tips for a better Internet Archive query:
+            -This searches INSIDE books (whole text), not just metadata — try phrases:
+              '"cognitive debt"' finds the exact phrase across thousands of scanned works.
+            -Results are page-level: one book may match on many pages; GalenQ collapses them
+              to one entry per work with the top match's page reference (p.135: ...).
+            -Check availability: some items are fully readable, others lending-only (1 loan).
+            -No citation data, no discipline taxonomy — for metadata-level search of the same
+              works, switch to openalex; for francophone academic archives, hal.
           """,
         _ => "Try simplifying your query, using fewer filters, or switching to a different database (see 'galenq databases').",
     };
@@ -1316,6 +1341,9 @@ public sealed class JsonArticle
 
     /// <summary>HAL docType_s (ART, COMM, THESE, COUV, OUV, HDR, ...). Null on other databases.</summary>
     [JsonPropertyName("document_type")] public string? DocumentType { get; init; }
+
+    /// <summary>IA search-inside match context with page ref (e.g. "p.135: ..."). Null on other databases.</summary>
+    [JsonPropertyName("snippet")] public string? MatchSnippet { get; init; }
 
     /// <summary>Reserved for future per-result flags (L2 domain-drift etc.); always empty now.</summary>
     [JsonPropertyName("flags")] public List<string> Flags { get; init; } = [];

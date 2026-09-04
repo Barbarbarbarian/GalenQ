@@ -1,6 +1,7 @@
 using GalenQ.Core.Arxiv;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.Hal;
+using GalenQ.Core.InternetArchive;
 using GalenQ.Core.OpenAlex;
 using GalenQ.Core.PubMed;
 
@@ -96,7 +97,7 @@ public sealed class MergedSearchService
     /// <summary>The default fan-out set, in interleave priority order (biomedical home turf
     /// first, then the cross-discipline wideners).</summary>
     public static readonly IReadOnlyList<string> LiteratureDatabases =
-        ["pubmed", "europepmc", "openalex", "arxiv", "hal"];
+        ["pubmed", "europepmc", "openalex", "arxiv", "hal", "ia"];
 
     private readonly IReadOnlyDictionary<string, ILiteratureService> _services;
 
@@ -110,6 +111,7 @@ public sealed class MergedSearchService
         ["openalex"] = new OpenAlexService(http),
         ["arxiv"] = new ArxivService(http),
         ["hal"] = new HalService(http),
+        ["ia"] = new IaService(http),
     });
 
     public async Task<MergedSearchResult> SearchAsync(MergedSearchRequest request)

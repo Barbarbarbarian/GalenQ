@@ -3,6 +3,7 @@ using GalenQ.Core.Arxiv;
 using GalenQ.Core.ClinicalTrials;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.Hal;
+using GalenQ.Core.InternetArchive;
 using GalenQ.Core.OpenAlex;
 using GalenQ.Core.Literature;
 using GalenQ.Core.PubMed;
@@ -19,12 +20,13 @@ internal class LiteratureTools
         ["openalex"] = new OpenAlexService(_http),
         ["arxiv"] = new ArxivService(_http),
         ["hal"] = new HalService(_http),
+        ["ia"] = new IaService(_http),
     };
 
     [McpServerTool]
-    [Description("Search scholarly literature; returns article titles, abstracts, authors and other details. Supported databases: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal")]
+    [Description("Search scholarly literature; returns article titles, abstracts, authors and other details. Supported databases: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal, ia")]
     public async Task<string> SearchLiterature(
-        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal)")]
+        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal, ia)")]
         string database,
         [Description("Search keywords, e.g. 'asthma treatment'")]
         string query,
@@ -112,7 +114,7 @@ internal class LiteratureTools
     [McpServerTool]
     [Description("Fetch the full abstract details of a single article")]
     public async Task<string> FetchArticle(
-        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal)")]
+        [Description("Database name (supported: pubmed, europepmc, clinicaltrials, openalex, arxiv, hal, ia)")]
         string database,
         [Description("Article ID (PMID for PubMed; hal-xxxxx, DOI or numeric docid for HAL)")]
         string id,

@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents when working with code in this r
 
 ## 项目概述
 
-GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，定位是 **scholarly literature search — discover literature and the connections across disciplines**。检索六个公开学术数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex、arXiv、HAL），支持跨库合并检索（`search all`：并行扇出 + 轮转交错 + DOI/标题去重 + 元数据互补），面向 agent-first 使用：输出可管道、有 `--json` 结构化契约、语义化退出码、丰富的认知提示。
+GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，定位是 **agent-first scholarly search — discover literature and the connections across disciplines**（生于生物医学，为所有学科间的碰撞而建）。检索七个公开学术数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex、arXiv、HAL、Internet Archive 全文），支持跨库合并检索（`search all`：并行扇出 + 轮转交错 + DOI/标题去重 + 元数据互补），面向 agent-first 使用：输出可管道、有 `--json` 结构化契约、语义化退出码、丰富的认知提示。
 
 ## 环境要求
 
@@ -41,6 +41,7 @@ GalenQ.sln
 │       ├── ClinicalTrials/             # ClinicalTrialsService (NLM v2, JSON)
 │       └── Arxiv/                      # ArxivService（Atom XML）+ ArxivGroups（7 组映射）
 │       └── Hal/                        # HalService（Solr JSON）+ HalDomains（10+2 域映射）
+│       └── InternetArchive/            # IaService（search-inside 全文 JSON + metadata）
 ├── GalenQ.CLI/                         # AOT 控制台应用 (System.CommandLine 3.0-preview)
 ├── GalenQ.MCP/                         # AOT MCP 服务器 (ModelContextProtocol SDK)
 ├── GalenQ.Tests/                       # xUnit 测试（按 Service 分文件 + Transformation/）
@@ -67,6 +68,7 @@ GalenQ.sln
 | ClinicalTrials | `ClinicalTrialsService` | v2 REST (JSON) | 否 | — |
 | arXiv | `ArxivService` | Atom API (XML) | 无 key 体系（IP 级限流） | 组级 `--field`、submittedDate 年份过滤 |
 | HAL | `HalService` | Solr REST (JSON) | 否 | 域级 `--field`、`document_type`（THESE/COUV/HDR 等灰色文献）、producedDate 年份过滤 |
+| Internet Archive | `IaService` | search-inside JSON + metadata API | 否 | **书内全文检索**（页级命中+snippet）、无 L1（透传）——公版书/学位论文/自出版灰色文献 |
 
 ## CLI 要点（0.9.x 表面）
 

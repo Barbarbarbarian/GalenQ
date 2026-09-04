@@ -40,5 +40,9 @@ public class Article
     /// OUV, HDR, ...). Null on other databases.</summary>
     public string? DocumentType { get; init; }
 
+    /// <summary>Full-text match context with page reference — Internet Archive search-inside
+    /// (e.g. "p.135: ...hit context..."). Null on other databases.</summary>
+    public string? MatchSnippet { get; init; }
+
     public required string Database { get; init; }
 }

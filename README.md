@@ -3,13 +3,13 @@
 > **Languages:** English | [Français](README.fr.md) | [简体中文](README.zh-CN.md)
 
 Scholarly literature search tool with CLI and MCP interfaces — discover literature **and the connections across disciplines**.
-Supports PubMed, Europe PMC, ClinicalTrials.gov, OpenAlex, arXiv, and HAL.
+Supports PubMed, Europe PMC, ClinicalTrials.gov, OpenAlex, arXiv, HAL, and the Internet Archive (full-text search inside books).
 
 **Born in biomedicine, built for every collision of fields** — agent-first (structured JSON, semantic exit codes, per-database dialect docs), with cross-discipline tooling built in: field distributions per query, `related`/`cited` cross-domain tagging, and vocabulary-drift diagnostics that surface when a concept has not yet crossed into neighbouring disciplines.
 
 ## Features
 
-- **Search** — Search across 6 databases with keyword or AI semantic search, or fan out to all of them at once (cross-database merged search with dedup)
+- **Search** — Search across 7 databases with keyword or AI semantic search, or fan out to all of them at once (cross-database merged search with dedup)
 - **Abstracts** — Fetch full article abstracts and trial protocols
 - **Sort** — By relevance, publication date, citation count, or recent high-impact (cited_recent)
 - **Discipline dimensions** — Per-result topic/field/domain, field distribution, `--field` scoping and `related_works` (openalex): cross-discipline connection discovery
@@ -169,6 +169,7 @@ dotnet test
 | `openalex` | 250M+ scholarly works, all fields | No (usage-based billing) | pub_date, cited, cited_recent | ❌ (use `fetch pubmed`) | ✅ topic/field/domain, `--field`, distribution, related_works |
 | `arxiv` | 2.4M+ preprints: physics/math/CS/stats/q-bio | No (rate-limited; auto-retry) | relevance, pub_date | ❌ | ✅ category/group, `--field`, distribution |
 | `hal` | 4.6M+ all disciplines + theses/book chapters/reports (French national archive) | No | relevance, newest | ❌ | ✅ domain, `--field`, distribution, `document_type` |
+| `ia` | 40M+ texts, whole-book **full-text** search: public domain, theses, reports, gray literature | No | relevance | ❌ | ✅ match snippet with page ref (`snippet`) |
 
 ## Sorting guide (and pitfalls)
 

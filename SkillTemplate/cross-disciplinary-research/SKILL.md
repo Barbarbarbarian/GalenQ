@@ -24,7 +24,7 @@ read_when:
 > - `openalex` → OpenAlex API（OurResearch）
 > - `arxiv` → arXiv Atom API（Cornell）
 > - `hal` → HAL Solr API（CCSD，法国国家开放档案）
-> - `search all` → 五库扇出合并（round-robin 交错 + DOI/标题去重）
+> - `search all` → 六库扇出合并（round-robin 交错 + DOI/标题去重）
 > 结果即官方原始数据。跨学科增强：逐条 topic/field/domain（openalex/arxiv/hal）、`Fields:` 学科分布行、`--field` 学科锚定、`related`（相似工作滚雪球）、`cited`（引文扩散追踪，含跨域标注）、词汇偏航诊断（多库应答但部分库零结果时提示）。
 
 ## 选库策略（按检索意图，不按学科）
@@ -36,11 +36,12 @@ read_when:
 | 抽象概念/机制/理论 | openalex | 全学科覆盖最强；跨词表深挖时加 `--semantic`（自然语言描述绕过词汇鸿沟） |
 | 特定人物/机构的全部产出 | hal | `authFullName_s:"..."`（去重音、首字母大写）+ `docType_s`；覆盖期刊体系外的书/讲稿/学位论文 |
 | 人文社科视角/近期热点 | hal | `--field "social sciences" --sort newest` 当雷达扫 |
+| 书内全文/公版书/灰色文献 | ia | search-inside：短语加引号（`"cognitive debt"`），返回命中页码；与 openalex 同一作品的元数据互补 |
 | 生理/临床/健康端 | pubmed、europepmc | 证据最深的层；europepmc 含 preprint |
 | 物理/math/CS 预印本前沿 | arxiv | IP 限流严格：短链 + 查询间隔 ≥20s；429 时优雅降级换库 |
 | 方法种子 → 找相似工作 | `related` | 注意：太新的论文 related 未计算（数据滞后），此时用 `cited` |
 | 新概念 → 追踪扩散路径 | `cited` | 引用图实时；跨域标注（CROSS-FIELD）即"想法旅行"信号 |
-| 同一词表的全貌速览 | `search all` | 一次扇出五库；**分层换词表的深挖不要用它**（见下） |
+| 同一词表的全貌速览 | `search all` | 一次扇出六库；**分层换词表的深挖不要用它**（见下） |
 
 ## 分层检索工作流
 
