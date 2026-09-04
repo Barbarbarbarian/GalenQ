@@ -721,6 +721,9 @@ rootCmd.Subcommands.Add(citedCmd);
 var databasesCmd = new Command("databases", "List supported databases and per-database features");
 databasesCmd.SetAction(_ =>
 {
+    Console.WriteLine("GalenQ — agent-first scholarly search: discover literature and the connections between disciplines.");
+    Console.WriteLine("Born in biomedicine, built for every collision of fields.");
+    Console.WriteLine();
     Console.WriteLine("Supported databases:");
     Console.WriteLine("  all               Cross-database merged search — parallel fan-out, round-robin interleave, DOI/title dedup");
     Console.WriteLine("    databases: pubmed + europepmc + openalex + arxiv + hal (clinicaltrials excluded: registry records rarely carry DOIs)");

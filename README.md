@@ -5,9 +5,11 @@
 Scholarly literature search tool with CLI and MCP interfaces — discover literature **and the connections across disciplines**.
 Supports PubMed, Europe PMC, ClinicalTrials.gov, OpenAlex, arXiv, and HAL.
 
+**Born in biomedicine, built for every collision of fields** — agent-first (structured JSON, semantic exit codes, per-database dialect docs), with cross-discipline tooling built in: field distributions per query, `related`/`cited` cross-domain tagging, and vocabulary-drift diagnostics that surface when a concept has not yet crossed into neighbouring disciplines.
+
 ## Features
 
-- **Search** — Search across 4 databases with keyword or AI semantic search
+- **Search** — Search across 6 databases with keyword or AI semantic search, or fan out to all of them at once (cross-database merged search with dedup)
 - **Abstracts** — Fetch full article abstracts and trial protocols
 - **Sort** — By relevance, publication date, citation count, or recent high-impact (cited_recent)
 - **Discipline dimensions** — Per-result topic/field/domain, field distribution, `--field` scoping and `related_works` (openalex): cross-discipline connection discovery

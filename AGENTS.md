@@ -47,7 +47,8 @@ GalenQ.sln
 ├── SkillTemplate/                      # Agent Skill 模板
 │   ├── biomed-qa/                      # 快速问答工作流（ref、glossary → ../同名目录 符号链接）
 │   ├── evidence-based-medicine-research/
-│   ├── ref/                            # 唯一源：所有数据库参考文档（两 skill 的 ref 链接到此）
+│   ├── cross-disciplinary-research/    # 跨学科检索工作流（分层换词表/选库策略/桥验证）
+│   ├── ref/                            # 唯一源：所有数据库参考文档（各 skill 的 ref 链接到此）
 │   └── glossary/                       # 唯一源：术语表等静态资源（epidemiology.html）
 ├── Publish.ps1
 ├── Directory.Build.props               # 版本号唯一来源
@@ -91,7 +92,7 @@ galenq databases     # 逐库特性矩阵
 
 - **AOT 编译**：CLI/MCP `<PublishAot>true`，Core 不直接 AOT；JSON 一律源生成器或 `JsonDocument`，禁反射序列化
 - **HTTP 一律走 `HttpRetry.GetStringWithRetryAsync`**（429/503 + Retry-After + 退避重试），不要直接 `GetStringAsync`
-- **ref/ 是目录符号链接（单一源）**：只编辑 `SkillTemplate/ref/`，两个 skill 的 `ref` 链接自动跟随——**不存在多副本同步问题**。提交里链接以 git mode `120000` 记录（target `../ref`）；若工作区被物化成实体文件，用 `git ls-files -s | grep 120000` 检查并重建链接
+- **ref/ 是目录符号链接（单一源）**：只编辑 `SkillTemplate/ref/`，各 skill 的 `ref` 链接自动跟随——**不存在多副本同步问题**。提交里链接以 git mode `120000` 记录（target `../ref`）；若工作区被物化成实体文件，用 `git ls-files -s | grep 120000` 检查并重建链接
 - **学科元数据统一模型**：`Article.Topic/Field/Domain` 保留各库原生标签（OpenAlex topics / arXiv groups / HAL domains），**不做跨库 crosswalk**；新库适配器映射进同名字段
 - **跨库合并检索**（`MergedSearchService`）：扇出 5 个文献库（clinicaltrials 不参与——注册库无 DOI 可并），按各库名次轮转交错；去重判定统一走 `ArticleDeduplication`（与 OpenAlex 库内折叠同源）；重复记录**只补空字段**（PMID/引用数/学科），撤稿信号跨库**取或**；`--field` 按各库分类体系独立解析，某库不认识则该库跳过（警告），全部不认识才报用法错误
 - **`--json` 契约 snake_case**（`[JsonPropertyName]` 显式标注），只做 additive 扩展，不改已发布字段名
