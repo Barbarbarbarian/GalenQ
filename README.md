@@ -209,3 +209,6 @@ This project relies on the following freely available data sources:
 - **Europe PMC** — European Bioinformatics Institute (EMBL-EBI). Funded by European taxpayers through the European Commission and national research funders.
 - **ClinicalTrials.gov** — U.S. National Library of Medicine. Funded by U.S. taxpayers through federal government appropriations.
 - **OpenAlex** — OurResearch. Funded by Arcadia, the Alfred P. Sloan Foundation, and others.
+- **arXiv** — Operated by Cornell University, with support from the Simons Foundation and member institutions.
+- **HAL** — hyper articles en ligne, the French national open archive operated by the CCSD (Centre pour la Communication Scientifique Directe, CNRS), funded by the French Ministry of Higher Education and Research.
+- **Internet Archive** — A 501(c)(3) non-profit building a free digital library; search-inside data provided via the Open Library search API. Supported by donations and library partnerships.
