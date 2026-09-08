@@ -807,10 +807,15 @@ databasesCmd.SetAction(_ =>
 });
 rootCmd.Subcommands.Add(databasesCmd);
 
-// install-links — materialize the busybox entry points (R-3): hard links on the same
-// volume (no admin/developer-mode needed on Windows), copies as the cross-volume fallback.
-var installLinksCmd = new Command("install-links", "Create per-database busybox entry points (pubmed.exe, openalex.exe, ...) in a directory");
-var installDirArg = new Argument<string>("directory") { Description = "Target directory (created if missing). Same volume → hard links; otherwise file copies." };
+// install-links — materialize the busybox entry points (R-3). Link strategy per platform,
+// chosen by RUNTIME dispatch rather than #if: every RID build runs on its own OS anyway
+// (NativeAOT can't cross-compile across OSes), and dispatch keeps one testable source file.
+//   Windows: hard links (kernel32) — no admin/developer-mode needed; same-volume only.
+//   Unix:    File.CreateSymbolicLink — no privilege needed there, works across volumes,
+//            and being path-based it follows a replaced binary automatically.
+// Both fall back to a full copy when linking fails (cross-volume, privileges, ...).
+var installLinksCmd = new Command("install-links", "Create per-database busybox entry points (pubmed, openalex, ...) in a directory");
+var installDirArg = new Argument<string>("directory") { Description = "Target directory (created if missing). Windows: hard links (same volume); Unix: symlinks. Copy is the fallback either way." };
 installLinksCmd.Arguments.Add(installDirArg);
 installLinksCmd.SetAction(parseResult =>
 {
@@ -832,35 +837,48 @@ installLinksCmd.SetAction(parseResult =>
         Console.Error.WriteLine($"Cannot create directory '{dir}': {ex.Message}");
         return 1;
     }
+    var isWindows = OperatingSystem.IsWindows();
+    var ext = isWindows ? ".exe" : ""; // Unix entries are bare names (./pubmed), no extension
     var dirFull = Path.GetFullPath(dir);
     foreach (var db in BusyboxRouting.EntryDatabases)
     {
-        var target = Path.Combine(dirFull, $"{db}.exe");
+        var entry = db + ext;
+        var target = Path.Combine(dirFull, entry);
         try
         {
             File.Delete(target);
-            // .NET's File class has no hard-link API — kernel32 it is. AOT-safe via
-            // source-generated marshalling. Returns false on failure (e.g. cross-volume).
-            if (Win32.CreateHardLinkW(target, source, 0) == 0)
-                throw new IOException($"CreateHardLink failed (win32 error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
-            Console.WriteLine($"  {db}.exe  (hard link)");
+            if (isWindows)
+            {
+                // .NET's File class has no hard-link API — kernel32 it is. BOOL as int:
+                // blittable, no marshalling metadata needed. Returns 0 on failure.
+                if (Win32.CreateHardLinkW(target, source, 0) == 0)
+                    throw new IOException($"CreateHardLink failed (win32 error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
+                Console.WriteLine($"  {entry}  (hard link)");
+            }
+            else
+            {
+                File.CreateSymbolicLink(target, source);
+                Console.WriteLine($"  {entry}  (symlink)");
+            }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException)
         {
+            // Cross-volume hard link, symlink in a locked-down environment, or (defensively)
+            // a kernel32 P/Invoke firing off-Windows — a full copy always works.
             try
             {
                 File.Copy(source, target, overwrite: true);
-                Console.WriteLine($"  {db}.exe  (copy — cross-volume or link unavailable)");
+                Console.WriteLine($"  {entry}  (copy — linking unavailable: {ex.GetType().Name})");
             }
-            catch (Exception ex)
+            catch (Exception copyEx)
             {
-                Console.Error.WriteLine($"  {db}.exe  FAILED: {ex.Message}");
+                Console.Error.WriteLine($"  {entry}  FAILED: {copyEx.Message}");
                 return 1;
             }
         }
     }
-    Console.WriteLine($"Busybox entries ready in {dirFull} — e.g. {Path.Combine(dirFull, "pubmed.exe")} '<query>' --max 5");
-    Console.WriteLine("Each entry routes to its database (per-entry --help) — GalenQ.exe and unknown names keep the full interface.");
+    Console.WriteLine($"Busybox entries ready in {dirFull} — e.g. {Path.Combine(dirFull, "pubmed" + ext)} '<query>' --max 5");
+    Console.WriteLine("Each entry routes to its database (per-entry --help) — the main binary name and unknown names keep the full interface.");
     return 0;
 });
 rootCmd.Subcommands.Add(installLinksCmd);
