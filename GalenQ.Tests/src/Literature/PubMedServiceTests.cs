@@ -486,6 +486,299 @@ public class PubMedServiceTests
         Assert.Null(article.RetractionType);
     }
 
+    // --- L2 zero-result degradation (P0-1: long keyword chains are strict ANDs) ---
+
+    [Fact]
+    public async Task SearchAsync_ZeroResults_DegradesAndReportsEffectiveQuery()
+    {
+        // P0-1 repro 1: original → denoised → first reduction hits. The agent must learn
+        // WHICH query form produced the evidence.
+        var zero = """{"esearchresult": {"count": "0", "idlist": []}}""";
+        var hit = """{"esearchresult": {"count": "26", "idlist": ["37952131"]}}""";
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>37952131</PMID>
+                    <Article>
+                        <ArticleTitle>Semaglutide and cardiovascular outcomes in obesity without diabetes.</ArticleTitle>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+
+        using var handler = new SequenceHandler(zero, zero, hit, xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "Lincoff SELECT semaglutide 2.4 mg overweight obesity cardiovascular 2023",
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(26, result.TotalCount);
+        Assert.Single(result.Articles);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("degraded automatically", result.Notice);
+        Assert.Contains("2.4", result.Notice);           // cumulative: noise tokens named even though a later step hit
+        Assert.Contains("SELECT", result.Notice);        // the reduction token that finally unlocked results
+        Assert.Contains("effective query: 'Lincoff semaglutide overweight obesity cardiovascular'", result.Notice);
+        // The effective query is L1-scoped and reported as what was actually sent.
+        Assert.Contains("Lincoff[tiab]", result.RewrittenQuery);
+        Assert.DoesNotContain("2.4", result.RewrittenQuery);
+        Assert.False(result.DegradationExhausted);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AllVariantsZero_MarksDegradationExhausted()
+    {
+        var zero = """{"esearchresult": {"count": "0", "idlist": []}}""";
+        using var handler = new SequenceHandler(zero, zero, zero, zero, zero);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "semaglutide food craving reward brain fMRI",
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.True(result.DegradationExhausted); // SUSPECT_SYNTAX signal for the CLI layer
+    }
+
+    [Fact]
+    public async Task SearchAsync_ComplexQuery_DoesNotDegrade()
+    {
+        // The user speaks PubMed's dialect — one esearch call, no variants.
+        var zero = """{"esearchresult": {"count": "0", "idlist": []}}""";
+        using var handler = new CountingHandler(zero);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "asthma AND (wheezing OR bronchospasm) NOT infant",
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.False(result.DegradationExhausted);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    // --- Default sort + commentary tie-break (P1-3: LEADER) ---
+
+    [Fact]
+    public async Task SearchAsync_NoSort_SendsRelevanceByDefault()
+    {
+        var json = """{"esearchresult": {"count": "0", "idlist": []}}""";
+        string? capturedUrl = null;
+        using var handler = new CapturingHandler(json, " ", url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        await service.SearchAsync(new() { Database = "pubmed", Query = "cancer" });
+
+        Assert.NotNull(capturedUrl);
+        // NCBI's implicit default is most-recent; we send relevance explicitly so the 2016
+        // LEADER trial outranks the 2018 commentary discussing it.
+        Assert.Contains("sort=Relevance", capturedUrl);
+    }
+
+    [Fact]
+    public async Task SearchAsync_DefaultSort_DemotesCommentaryBelowPrimaryResearch()
+    {
+        var hit = """{"esearchresult": {"count": "3", "idlist": ["29350569", "27295427"]}}""";
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>29350569</PMID>
+                    <Article>
+                        <ArticleTitle>Practice pearl: liraglutide and cardiovascular and renal events in type 2 diabetes.</ArticleTitle>
+                        <PublicationTypeList>
+                            <PublicationType UI="D016420">Comment</PublicationType>
+                            <PublicationType UI="D016428">Journal Article</PublicationType>
+                        </PublicationTypeList>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>27295427</PMID>
+                    <Article>
+                        <ArticleTitle>Liraglutide and Cardiovascular Outcomes in Type 2 Diabetes.</ArticleTitle>
+                        <PublicationTypeList>
+                            <PublicationType UI="D016428">Journal Article</PublicationType>
+                            <PublicationType UI="D016449">Randomized Controlled Trial</PublicationType>
+                        </PublicationTypeList>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+        using var handler = new MockHttpHandler(hit, xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "Marso liraglutide LEADER cardiovascular outcomes type 2 diabetes 2016",
+        });
+
+        // The RCT outranks the Comment on the default (relevance) path — server order kept within classes.
+        Assert.Equal("27295427", result.Articles[0].Pmid);
+        Assert.Equal("29350569", result.Articles[1].Pmid);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ExplicitSort_KeepsServerOrder()
+    {
+        // An explicit --sort is the user's ranking intent — no client-side tie-break.
+        var hit = """{"esearchresult": {"count": "3", "idlist": ["29350569", "27295427"]}}""";
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>29350569</PMID>
+                    <Article>
+                        <ArticleTitle>Practice pearl.</ArticleTitle>
+                        <PublicationTypeList>
+                            <PublicationType UI="D016420">Comment</PublicationType>
+                        </PublicationTypeList>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>27295427</PMID>
+                    <Article>
+                        <ArticleTitle>Liraglutide and Cardiovascular Outcomes in Type 2 Diabetes.</ArticleTitle>
+                        <PublicationTypeList>
+                            <PublicationType UI="D016449">Randomized Controlled Trial</PublicationType>
+                        </PublicationTypeList>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+        using var handler = new MockHttpHandler(hit, xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "pubmed",
+            Query = "liraglutide LEADER",
+            Sort = "relevance",
+        });
+
+        Assert.Equal("29350569", result.Articles[0].Pmid);
+    }
+
+    // --- Publication types passthrough (P1-2: evidence grading key) ---
+
+    [Fact]
+    public async Task FetchArticleAsync_ParsesPublicationTypes()
+    {
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>27295427</PMID>
+                    <Article>
+                        <ArticleTitle>Liraglutide and Cardiovascular Outcomes in Type 2 Diabetes.</ArticleTitle>
+                        <PublicationTypeList>
+                            <PublicationType UI="D016428">Journal Article</PublicationType>
+                            <PublicationType UI="D016449">Randomized Controlled Trial</PublicationType>
+                            <PublicationType UI="D017428">Multicenter Study</PublicationType>
+                        </PublicationTypeList>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("27295427");
+
+        Assert.NotNull(article);
+        Assert.NotNull(article.PublicationTypes);
+        Assert.Equal(3, article.PublicationTypes.Count);
+        Assert.Contains("Randomized Controlled Trial", article.PublicationTypes);
+        Assert.Contains("Multicenter Study", article.PublicationTypes);
+    }
+
+    [Fact]
+    public async Task FetchArticleAsync_NoPublicationTypes_NullNotEmpty()
+    {
+        var xml = """
+        <PubmedArticleSet>
+            <PubmedArticle>
+                <MedlineCitation>
+                    <PMID>12345678</PMID>
+                    <Article>
+                        <ArticleTitle>Some preprint-ish record.</ArticleTitle>
+                    </Article>
+                </MedlineCitation>
+            </PubmedArticle>
+        </PubmedArticleSet>
+        """;
+        using var handler = new MockHttpHandler("{}", xml);
+        using var http = new HttpClient(handler);
+        var service = new PubMedService(http);
+
+        var article = await service.FetchArticleAsync("12345678");
+
+        Assert.NotNull(article);
+        Assert.Null(article.PublicationTypes);
+    }
+
+    private class SequenceHandler : HttpMessageHandler
+    {
+        private readonly string[] _responses;
+        private int _index;
+
+        public SequenceHandler(params string[] responses) => _responses = responses;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (_index >= _responses.Length)
+                throw new InvalidOperationException($"Unexpected HTTP call #{_index + 1} (only {_responses.Length} responses queued).");
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_responses[_index++]),
+            });
+        }
+    }
+
+    private class CountingHandler : HttpMessageHandler
+    {
+        private readonly string _response;
+        public int Calls;
+
+        public CountingHandler(string response) => _response = response;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_response),
+            });
+        }
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _searchJson;

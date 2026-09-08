@@ -24,28 +24,6 @@ public class EuropePmcService : ILiteratureService
 
     public async Task<SearchResult> SearchAsync(SearchRequest request)
     {
-        // L1: scope unqualified terms to title/abstract (TITLE_ABS:) before the query reaches
-        // Europe PMC — full-field search matches body text and is a pollution vector.
-        var rewritten = QueryTransformer.ForEuropePmc(request.Query, request.Fields);
-
-        // Journal exclusion: server-side NOT clause (verified live: NOT JOURNAL:"X").
-        if (request.ExcludedJournals.Count > 0)
-            rewritten = $"({rewritten}) {JournalExclusion.BuildEuropePmcClause(request.ExcludedJournals)}";
-
-        var queryParams = new Dictionary<string, string>
-        {
-            ["query"] = rewritten,
-            ["format"] = "json",
-            ["resultType"] = "core",
-            ["pageSize"] = request.MaxResults.ToString(),
-        };
-
-        if (request.Sort?.ToLowerInvariant() == "pub_date")
-            queryParams["sort"] = "P_PDATE_D desc";
-        else if (request.Sort?.ToLowerInvariant() == "cited")
-            queryParams["sort"] = "CITED desc";
-        // 默认 RELEVANCE
-
         // Europe PMC uses cursor-based pagination (cursorMark), which can't be derived from a
         // numeric offset. Surfacing this as a notice rather than silently returning page 1.
         // Likewise surface unrecognized sorts (Europe PMC would silently fall back to relevance).
@@ -60,10 +38,81 @@ public class EuropePmcService : ILiteratureService
                      $"Supported: {string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
         }
 
-        var url = UrlBuilder.Build(BaseUrl, queryParams);
-        var json = await _http.GetStringWithRetryAsync(url);
-        var result = ParseSearchResponse(json, request, notice,
-            rewritten == request.Query ? null : rewritten);
+        // L2 degradation ladder: same rationale as PubMed — a plain keyword chain that returns
+        // zero usually has one over-constraining token, not a missing topic.
+        var variants = QueryDegradation.Variants(request.Query);
+        var attempts = new List<(string Raw, string? Reason)> { (request.Query, null) };
+        attempts.AddRange(variants.Select(v => (v.Query, (string?)v.Reason)));
+
+        var tried = new HashSet<string>(StringComparer.Ordinal);
+        SearchResult result = new()
+        {
+            TotalCount = 0,
+            Articles = [],
+            Query = request.Query,
+            Database = "europepmc",
+            Notice = notice,
+        };
+
+        foreach (var (raw, reason) in attempts)
+        {
+            if (!tried.Add(raw)) continue;
+
+            // L1: scope unqualified terms to title/abstract (TITLE_ABS:) before the query reaches
+            // Europe PMC — full-field search matches body text and is a pollution vector.
+            var rewritten = QueryTransformer.ForEuropePmc(raw, request.Fields);
+            if (request.ExcludedJournals.Count > 0)
+                rewritten = $"({rewritten}) {JournalExclusion.BuildEuropePmcClause(request.ExcludedJournals)}";
+
+            var queryParams = new Dictionary<string, string>
+            {
+                ["query"] = rewritten,
+                ["format"] = "json",
+                ["resultType"] = "core",
+                ["pageSize"] = request.MaxResults.ToString(),
+            };
+            if (request.Sort?.ToLowerInvariant() == "pub_date")
+                queryParams["sort"] = "P_PDATE_D desc";
+            else if (request.Sort?.ToLowerInvariant() == "cited")
+                queryParams["sort"] = "CITED desc";
+            // 默认 RELEVANCE
+
+            var url = UrlBuilder.Build(BaseUrl, queryParams);
+            var json = await _http.GetStringWithRetryAsync(url);
+            result = ParseSearchResponse(json, request, notice,
+                rewritten == request.Query ? null : rewritten);
+
+            if (reason is not null && result.TotalCount > 0)
+            {
+                // The agent must know which query form produced the evidence.
+                var diag = $"Original query returned 0 on Europe PMC; degraded automatically ({reason}) — effective query: '{raw}'. Long keyword chains are strict ANDs; fewer, more specific terms are more precise.";
+                result = new SearchResult
+                {
+                    TotalCount = result.TotalCount,
+                    Articles = result.Articles,
+                    Query = result.Query,
+                    Database = result.Database,
+                    Notice = notice is null ? diag : $"{notice} {diag}",
+                    RewrittenQuery = result.RewrittenQuery,
+                };
+            }
+
+            if (result.TotalCount > 0) break;
+        }
+
+        if (variants.Count > 0 && result.TotalCount == 0)
+        {
+            result = new SearchResult
+            {
+                TotalCount = 0,
+                Articles = [],
+                Query = result.Query,
+                Database = "europepmc",
+                Notice = result.Notice,
+                RewrittenQuery = result.RewrittenQuery,
+                DegradationExhausted = true,
+            };
+        }
 
         // Exclusion no-op diagnostic: same rationale as PubMed — JOURNAL: needs the exact
         // journal title; a short colloquial name silently excludes nothing.
@@ -158,7 +207,24 @@ public class EuropePmcService : ILiteratureService
             Database = "europepmc",
             Retracted = retracted,
             RetractionType = retractionType,
+            PublicationTypes = ParsePublicationTypes(item),
         };
+    }
+
+    /// <summary>Europe PMC pubTypeList.pubType mixes NLM MeSH types ("Randomized Controlled
+    /// Trial") with article-type slugs ("research-article", "review-article") — passed through
+    /// verbatim, no crosswalk. Evidence-grading key for downstream consumers.</summary>
+    private static IReadOnlyList<string>? ParsePublicationTypes(JsonElement item)
+    {
+        var list = item.GetPropertyOrNull("pubTypeList")?.GetPropertyOrNull("pubType");
+        if (list is null || list.Value.ValueKind != JsonValueKind.Array) return null;
+
+        var types = list.Value.EnumerateArray()
+            .Select(e => e.GetString())
+            .Where(s => !string.IsNullOrEmpty(s))
+            .Select(s => s!)
+            .ToList();
+        return types.Count > 0 ? types : null;
     }
 
     /// <summary>

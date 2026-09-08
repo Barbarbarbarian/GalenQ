@@ -37,46 +37,71 @@ public class PubMedService : ILiteratureService
 
     public async Task<SearchResult> SearchAsync(SearchRequest request)
     {
-        // L1: scope unqualified terms to title/abstract before the term reaches NCBI —
-        // full-field + stemming is the main source of cross-domain pollution.
-        var rewritten = QueryTransformer.ForPubMed(request.Query, request.Fields);
-
-        // Journal exclusion: server-side NOT clause (verified: NOT "X"[Journal] works on esearch).
-        if (request.ExcludedJournals.Count > 0)
-            rewritten = $"({rewritten}) {JournalExclusion.BuildPubMedClause(request.ExcludedJournals)}";
-
-        var queryParams = new Dictionary<string, string>
-        {
-            ["db"] = "pubmed",
-            ["term"] = rewritten,
-            ["retmode"] = "json",
-            ["retmax"] = request.MaxResults.ToString(),
-            ["retstart"] = request.Offset.ToString(),
-        };
-
-        // Validate sort: NCBI silently ignores unknown sort values, so `--sort cited` would
-        // look like it worked while actually returning relevance order. Map aliases → API
-        // spelling, and surface a notice when we drop an unrecognized one.
+        // Sort: default is Relevance, not NCBI's implicit "most recent" — a date-ordered
+        // default put 2018 commentary above the 2016 LEADER trial it discusses. Explicit
+        // --sort pub_date remains the escape hatch for recency intent.
         string? notice = null;
-        if (request.Sort is not null)
+        string apiSort;
+        if (request.Sort is null)
         {
-            if (SortAliases.TryGetValue(request.Sort, out var apiSort))
-            {
-                queryParams["sort"] = apiSort;
-            }
-            else
-            {
-                notice = $"PubMed has no '{request.Sort}' sort (citation-based sorting isn't supported). " +
-                         "Falling back to default (most recent). Supported: " +
-                         $"{string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
-            }
+            apiSort = "Relevance";
+        }
+        else if (SortAliases.TryGetValue(request.Sort, out var mapped))
+        {
+            apiSort = mapped;
+        }
+        else
+        {
+            // Validate sort: NCBI silently ignores unknown sort values, so `--sort cited` would
+            // look like it worked while actually returning relevance order.
+            apiSort = "Relevance";
+            notice = $"PubMed has no '{request.Sort}' sort (citation-based sorting isn't supported). " +
+                     "Falling back to relevance. Supported: " +
+                     $"{string.Join(", ", SupportedSorts.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))}.";
         }
 
-        var url = UrlBuilder.Build(ESearchUrl, queryParams);
-        var json = await _http.GetStringWithRetryAsync(url);
-        var response = JsonSerializer.Deserialize(json, ESearchJsonContext.Default.ESearchResponse);
+        // L2 degradation ladder: original → denoised → token-reduced (first page only — a
+        // relaxed query would silently shift pagination). Plain keyword chains only.
+        var variants = request.Offset == 0 ? QueryDegradation.Variants(request.Query) : [];
+        var attempts = new List<(string Raw, string? Reason)> { (request.Query, null) };
+        attempts.AddRange(variants.Select(v => (v.Query, (string?)v.Reason)));
 
-        if (response?.ESearchResult is null || response.ESearchResult.IdList is null)
+        var tried = new HashSet<string>(StringComparer.Ordinal);
+        ESearchResult? es = null;
+        var rewritten = "";
+        var effectiveRaw = request.Query;
+        string? degradationReason = null;
+
+        foreach (var (raw, reason) in attempts)
+        {
+            if (!tried.Add(raw)) continue;
+
+            // L1: scope unqualified terms to title/abstract before the term reaches NCBI —
+            // full-field + stemming is the main source of cross-domain pollution.
+            rewritten = QueryTransformer.ForPubMed(raw, request.Fields);
+            if (request.ExcludedJournals.Count > 0)
+                rewritten = $"({rewritten}) {JournalExclusion.BuildPubMedClause(request.ExcludedJournals)}";
+
+            var queryParams = new Dictionary<string, string>
+            {
+                ["db"] = "pubmed",
+                ["term"] = rewritten,
+                ["retmode"] = "json",
+                ["retmax"] = request.MaxResults.ToString(),
+                ["retstart"] = request.Offset.ToString(),
+                ["sort"] = apiSort,
+            };
+
+            var url = UrlBuilder.Build(ESearchUrl, queryParams);
+            var json = await _http.GetStringWithRetryAsync(url);
+            es = JsonSerializer.Deserialize(json, ESearchJsonContext.Default.ESearchResponse)?.ESearchResult;
+
+            effectiveRaw = raw;
+            degradationReason = reason;
+            if (es?.IdList is { Count: > 0 }) break;
+        }
+
+        if (es is null || es.IdList is null)
         {
             return new SearchResult
             {
@@ -86,12 +111,34 @@ public class PubMedService : ILiteratureService
                 Database = "pubmed",
                 Notice = notice,
                 RewrittenQuery = rewritten == request.Query ? null : rewritten,
+                DegradationExhausted = variants.Count > 0,
             };
         }
 
-        var ids = response.ESearchResult.IdList;
-        var totalCount = response.ESearchResult.Count;
+        if (degradationReason is not null)
+        {
+            // The agent must know which query form produced the evidence.
+            var diag = $"Original query returned 0 on PubMed; degraded automatically ({degradationReason}) — effective query: '{effectiveRaw}'. Long keyword chains are strict ANDs; fewer, more specific terms are more precise.";
+            notice = notice is null ? diag : $"{notice} {diag}";
+        }
+
+        var ids = es.IdList;
+        var totalCount = es.Count;
         var articles = await FetchArticlesAsync(ids);
+
+        // Default-path ranking tie-break: PubMed relevance can still put commentary above the
+        // primary research it echoes (the LEADER case). Stable-demote commentary publication
+        // types below everything else; server order is preserved within each class. Only on
+        // the default sort — an explicit --sort is the user's ranking intent.
+        if (request.Sort is null && articles.Count > 1)
+        {
+            articles = articles
+                .Select((a, i) => (Article: a, Index: i))
+                .OrderBy(t => IsCommentary(t.Article) ? 1 : 0)
+                .ThenBy(t => t.Index)
+                .Select(t => t.Article)
+                .ToList();
+        }
 
         // Exclusion no-op diagnostic: PubMed [Journal] matches the full NLM title, so a
         // colloquial short name excludes nothing. If a returned article still carries the
@@ -114,7 +161,27 @@ public class PubMedService : ILiteratureService
             Database = "pubmed",
             Notice = notice,
             RewrittenQuery = rewritten == request.Query ? null : rewritten,
+            DegradationExhausted = variants.Count > 0 && ids.Count == 0,
         };
+    }
+
+    /// <summary>Commentary publication types — derivative text about research (LEADER's
+    /// "Practice pearl" is a Comment). Detected case-insensitively against substrings because
+    /// NLM type names carry qualifiers ("Comment", "Editorial", "Letter", "News").</summary>
+    private static bool IsCommentary(Article a)
+    {
+        if (a.PublicationTypes is null) return false;
+        foreach (var t in a.PublicationTypes)
+        {
+            if (t.Contains("Comment", StringComparison.OrdinalIgnoreCase) ||
+                t.Contains("Editorial", StringComparison.OrdinalIgnoreCase) ||
+                t.Contains("Letter", StringComparison.OrdinalIgnoreCase) ||
+                t.Contains("News", StringComparison.OrdinalIgnoreCase) ||
+                t.Contains("Personal Narratives", StringComparison.OrdinalIgnoreCase) ||
+                t.Contains("Introductory Journal Article", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     public async Task<Article?> FetchArticleAsync(string id)
@@ -156,6 +223,15 @@ public class PubMedService : ILiteratureService
             var pmid = medline.Element("PMID")?.Value;
             var (retracted, retractionType) = ParseRetraction(pubmedArticle, medline);
 
+            // PublicationTypeList lives under MedlineCitation/Article in current EFetch output;
+            // check the parent too for robustness against format drift. Downstream evidence
+            // grading depends on these (RCT vs Review vs Comment).
+            var pubTypes = (medline.Element("Article")?.Element("PublicationTypeList") ?? medline.Element("PublicationTypeList"))
+                ?.Elements("PublicationType")
+                .Select(e => e.Value.Trim())
+                .Where(v => v.Length > 0)
+                .ToList();
+
             articles.Add(new Article
             {
                 Id = pmid ?? "",
@@ -170,6 +246,7 @@ public class PubMedService : ILiteratureService
                 Database = "pubmed",
                 Retracted = retracted,
                 RetractionType = retractionType,
+                PublicationTypes = pubTypes is { Count: > 0 } ? pubTypes : null,
             });
         }
 

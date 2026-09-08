@@ -65,6 +65,12 @@ public class OpenAlexService : ILiteratureService
         // Ranges like "2020-2025" are expanded to the full span so no middle year is dropped.
         var (cleanQuery, yearFilter) = ExtractYearFilter(request.Query, now);
 
+        // OR pollution fix: OpenAlex's search cluster misparses an unparenthesized top-level
+        // OR — `semaglutide OR liraglutide obesity` returned 971,332 hits (= |obesity| alone),
+        // while `(semaglutide) OR (liraglutide obesity)` returns the correct 15,579 (verified
+        // live against the API). Parenthesize every top-level OR branch before sending.
+        var (orSafeQuery, orParenthesized) = ParenthesizeTopLevelOr(cleanQuery);
+
         // OpenAlex's `search=` is a soft full-text match. Combined with sort=cited_by_count:desc
         // it returns the highest-cited papers that merely touch a query term — for a narrow query
         // like "foundation model genomics" this yields NF-κB / TRIPOD+AI (irrelevant high-cited
@@ -138,7 +144,7 @@ public class OpenAlexService : ILiteratureService
         {
             // Filter values are comma/pipe-delimited; a literal , or | in the query would
             // corrupt clause parsing. They carry no meaning in a keyword query — space them out.
-            var sanitized = cleanQuery.Replace(',', ' ').Replace('|', ' ');
+            var sanitized = orSafeQuery.Replace(',', ' ').Replace('|', ' ');
             var clauses = new List<string> { $"{searchFilterField}:{sanitized}" };
             clauses.AddRange(filterClauses);
             url = $"{BaseUrl}/works?" +
@@ -151,14 +157,14 @@ public class OpenAlexService : ILiteratureService
         else
         {
             url = $"{BaseUrl}/works?" +
-                  $"{searchParam}={Uri.EscapeDataString(cleanQuery)}" +
+                  $"{searchParam}={Uri.EscapeDataString(orSafeQuery)}" +
                   $"&per_page={fetchCount}" +
                   $"&page={page}" +
                   $"&select={SelectFields}";
             if (filterClauses.Count > 0)
                 url += "&filter=" + Uri.EscapeDataString(string.Join(",", filterClauses));
-            if (cleanQuery != request.Query)
-                rewrittenQuery = cleanQuery;
+            if (orSafeQuery != request.Query)
+                rewrittenQuery = orSafeQuery;
         }
 
         if (sortParam is not null)
@@ -186,6 +192,12 @@ public class OpenAlexService : ILiteratureService
 
         if (fieldNotAppliedNotice is not null)
             notice = notice is null ? fieldNotAppliedNotice : $"{notice} {fieldNotAppliedNotice}";
+
+        if (orParenthesized)
+        {
+            var orNote = "Top-level OR branches were parenthesized automatically — OpenAlex misparses bare OR (result counts explode to the largest branch).";
+            notice = notice is null ? orNote : $"{notice} {orNote}";
+        }
 
         var json = await _http.GetStringWithRetryAsync(url);
         var result = ParseSearchResponse(json, request, notice, isRecentMode, now, rewrittenQuery);
@@ -331,6 +343,71 @@ public class OpenAlexService : ILiteratureService
             .GroupBy(a => a.Field!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Count());
         return dist.Count == 0 ? null : dist;
+    }
+
+    /// <summary>
+    /// Wrap every top-level OR branch in parentheses. OpenAlex's search cluster misparses an
+    /// unparenthesized top-level OR — `semaglutide OR liraglutide obesity` counts 971,332
+    /// (= |obesity| alone) while `(semaglutide) OR (liraglutide obesity)` counts the correct
+    /// 15,579 (both verified live). Tokens inside quotes or nested groups are never treated
+    /// as operators; lowercase `or` is a search term, not a boolean. Public for testing.
+    /// </summary>
+    public static (string query, bool parenthesized) ParenthesizeTopLevelOr(string query)
+    {
+        var tokens = query.Split((char[]?)null!, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 2) return (query, false);
+
+        var segments = new List<List<string>> { new() };
+        var depth = 0;
+        var inQuote = false;
+
+        foreach (var token in tokens)
+        {
+            if (token == "OR" && !inQuote && depth == 0)
+            {
+                segments.Add([]);
+                continue;
+            }
+            segments[^1].Add(token);
+
+            var quotes = 0;
+            foreach (var c in token) if (c == '"') quotes++;
+            if (quotes % 2 == 1) inQuote = !inQuote;
+
+            var open = token.Count('(');
+            var close = token.Count(')');
+            depth = Math.Max(0, depth + open - close);
+        }
+
+        if (segments.Count == 1) return (query, false);
+
+        var wrapped = segments
+            .Select(s => string.Join(" ", s))
+            .Where(s => s.Length > 0)
+            .Select(s => IsSingleGroup(s) ? s : $"({s})")
+            .ToList();
+        if (wrapped.Count < 2) return (query, false);
+
+        var result = string.Join(" OR ", wrapped);
+        return (result, !string.Equals(result, query, StringComparison.Ordinal));
+    }
+
+    /// <summary>True when the string is exactly one balanced parenthesized group —
+    /// `(a OR b)` stays as-is; `((a) OR b)` is left alone too (outer parens already guard it).</summary>
+    private static bool IsSingleGroup(string s)
+    {
+        if (!s.StartsWith('(') || !s.EndsWith(')')) return false;
+        var depth = 0;
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '(') depth++;
+            else if (s[i] == ')')
+            {
+                depth--;
+                if (depth == 0 && i < s.Length - 1) return false;
+            }
+        }
+        return depth == 0;
     }
 
     /// <summary>

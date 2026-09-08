@@ -40,6 +40,12 @@ public class Article
     /// OUV, HDR, ...). Null on other databases.</summary>
     public string? DocumentType { get; init; }
 
+    /// <summary>Publication types as classified by the source database — PubMed
+    /// PublicationTypeList (Journal Article, Review, Meta-Analysis, Randomized Controlled
+    /// Trial, Comment, ...) and Europe PMC pubTypeList (research-article, review-article,
+    /// ...). Downstream evidence grading key (RCT vs review vs comment). Null elsewhere.</summary>
+    public IReadOnlyList<string>? PublicationTypes { get; init; }
+
     /// <summary>Full-text match context with page reference — Internet Archive search-inside
     /// (e.g. "p.135: ...hit context..."). Null on other databases.</summary>
     public string? MatchSnippet { get; init; }

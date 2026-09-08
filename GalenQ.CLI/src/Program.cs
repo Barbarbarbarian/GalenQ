@@ -216,13 +216,16 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
         var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}).";
-        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
+        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable };
         var hint = BuildFallbackHint(db, query, throttled);
         Console.Error.WriteLine(msg);
         Console.Error.WriteLine(hint);
         if (verbose)
             Console.Error.WriteLine(ex);
-        PrintJsonError(json, msg, ExitNetwork, hint);
+        // retryable: throttle/transient statuses and timeouts clear on retry; DNS/wiring
+        // errors usually don't — the agent decides whether to loop or surface to the user.
+        var retryable = throttled || ex is TaskCanceledException;
+        PrintJsonError(json, msg, ExitNetwork, hint, "NETWORK_ERROR", retryable);
         return ExitNetwork;
     }
 
@@ -245,14 +248,19 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     if (result.TotalCount == 0)
     {
-        // Cascading suggestions: if the first alternative also comes up empty, the chain continues
-        // (pubmed → europepmc → openalex …) so the agent gets the next two hops in one shot.
+        // Structured failure classification — an agent must tell apart "my query is broken"
+        // from "this database doesn't cover the topic" from "the topic genuinely has nothing".
+        var (errorType, scopeNote) = await ClassifyNoResultsAsync(db, query, result.DegradationExhausted);
+        var scopeHint = scopeNote is null ? "" : $" — {scopeNote}";
         var suggestions = FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
+        if (errorType == "EMPTY_SCOPE")
+            suggestions.Insert(0, $"galenq search openalex \"{query}\"");
+        suggestions = suggestions.Distinct().ToList();
         var suggestion = suggestions.FirstOrDefault();
         var tips = SuggestQueryRewrite(query, db);
         if (json)
         {
-            warnings.Add("No results found.");
+            warnings.Add($"No results found. [error_type={errorType}]{scopeHint}");
             warnings.Add(tips);
             Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
             {
@@ -263,11 +271,12 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
                 Results = [],
                 Warnings = warnings,
                 Suggestion = suggestion,
+                ErrorType = errorType,
             }, CliJsonContext.Default.JsonSearchOutput));
         }
         else
         {
-            Console.Error.WriteLine("No results found.");
+            Console.Error.WriteLine($"No results found. [error_type={errorType}]{scopeHint}");
             foreach (var s in suggestions)
                 Console.Error.WriteLine($"Try: {s}");
             Console.Error.WriteLine(tips);
@@ -387,6 +396,8 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
                 Console.WriteLine($"Journal: {article.Journal}");
             else if (article.DocumentType is not null)
                 Console.WriteLine($"Type: {article.DocumentType}");
+            if (article.PublicationTypes is { Count: > 0 })
+                Console.WriteLine($"Publication types: {string.Join("; ", article.PublicationTypes)}");
             if (article.MatchSnippet is not null)
                 Console.WriteLine($"Match: {article.MatchSnippet}");
             if (article.PublicationDate is not null)
@@ -932,8 +943,12 @@ static async Task<int> MergedSearchAsync(
 
     if (result.Articles.Count == 0)
     {
+        // All fan-out databases succeeded but nothing merged: with 4+ keyword tokens the query
+        // itself is the suspect; a short clean query genuinely has no coverage anywhere tried.
+        var tokens = query.Split((char[]?)null!, StringSplitOptions.RemoveEmptyEntries);
+        var errorType = tokens.Length >= 4 ? "SUSPECT_SYNTAX" : "NO_RESULTS";
         var suggestions = databases.Take(2).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
-        warnings.Add("No results found.");
+        warnings.Add($"No results found. [error_type={errorType}]");
         if (json)
         {
             Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
@@ -945,6 +960,7 @@ static async Task<int> MergedSearchAsync(
                 Warnings = warnings,
                 Databases = ToJsonDatabases(result),
                 Deduped = 0,
+                ErrorType = errorType,
             }, CliJsonContext.Default.JsonSearchOutput));
         }
         else
@@ -1020,6 +1036,9 @@ static void PrintArticleBody(Article article, bool brief, bool showScore, int? m
         Console.WriteLine($"Journal: {article.Journal}");
     else if (article.DocumentType is not null)
         Console.WriteLine($"Type: {article.DocumentType}");
+    // Evidence-grading key: RCT vs Review vs Comment — pubmed/europepmc only.
+    if (article.PublicationTypes is { Count: > 0 })
+        Console.WriteLine($"Publication types: {string.Join("; ", article.PublicationTypes)}");
     if (article.MatchSnippet is not null)
         Console.WriteLine($"Match: {article.MatchSnippet}");
     if (article.PublicationDate is not null)
@@ -1073,6 +1092,43 @@ static string[] FallbackDatabases(string db) => db.ToLowerInvariant() switch
     _ => ["europepmc"],
 };
 
+// Structured zero-result classification for agents:
+//   EMPTY_SCOPE     — the topic exists elsewhere (one cheap openalex probe proves it); this
+//                     database just doesn't cover it (archaeology on pubmed).
+//   SUSPECT_SYNTAX — even the degradation ladder (denoise → token reduction) found nothing;
+//                     with 4+ keyword tokens, the query itself is the prime suspect.
+//   NO_RESULTS      — a short, well-formed query that genuinely matches nothing here.
+static async Task<(string ErrorType, string? Note)> ClassifyNoResultsAsync(string db, string query, bool degradationExhausted)
+{
+    if (!db.Equals("openalex", StringComparison.OrdinalIgnoreCase))
+    {
+        try
+        {
+            using var http = new HttpClient();
+            var probe = new OpenAlexService(http);
+            var r = await probe.SearchAsync(new SearchRequest
+            {
+                Database = "openalex",
+                Query = query,
+                MaxResults = 1,
+                Fields = FieldScope.All,
+            });
+            if (r.TotalCount > 0)
+                return ("EMPTY_SCOPE", $"the topic exists (openalex finds {r.TotalCount:N0} works) but is outside {db}'s scope — switch database");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Probe failure must not mask the original zero-result — fall through to the
+            // syntax/no-results split below.
+        }
+    }
+
+    var tokens = query.Split((char[]?)null!, StringSplitOptions.RemoveEmptyEntries);
+    if (degradationExhausted || tokens.Length >= 4)
+        return ("SUSPECT_SYNTAX", null);
+    return ("NO_RESULTS", null);
+}
+
 // Journal names can contain commas ("Hematology (Amsterdam, Netherlands)") — prefer semicolons
 // as the delimiter; fall back to commas (legacy behavior) when no semicolon is present.
 static List<string> SplitNames(string? raw)
@@ -1118,7 +1174,8 @@ static string WebUiUrl(string db, string query)
     };
 }
 
-static void PrintJsonError(bool json, string message, int exitCode, string? hint = null)
+static void PrintJsonError(bool json, string message, int exitCode, string? hint = null,
+    string? errorType = null, bool? retryable = null)
 {
     if (!json) return;
     Console.WriteLine(JsonSerializer.Serialize(new JsonErrorOutput
@@ -1126,6 +1183,10 @@ static void PrintJsonError(bool json, string message, int exitCode, string? hint
         Error = message,
         ExitCode = exitCode,
         Hint = hint,
+        // Machine-readable failure taxonomy. Explicit value wins (e.g. NETWORK_ERROR with
+        // retryable); otherwise derive from the semantic exit code.
+        ErrorType = errorType ?? (exitCode == ExitNetwork ? "NETWORK_ERROR" : exitCode == ExitNoResults ? "NO_RESULTS" : "USAGE_ERROR"),
+        Retryable = retryable,
     }, CliJsonContext.Default.JsonErrorOutput));
 }
 
@@ -1150,6 +1211,7 @@ static JsonArticle ToJsonArticle(Article a, bool brief, int? maxAbstractChars,
     Domain = a.Domain,
     RelatedWorks = a.RelatedWorks,
     DocumentType = a.DocumentType,
+    PublicationTypes = a.PublicationTypes,
     MatchSnippet = a.MatchSnippet,
     Flags = flags?.ToList() ?? [],
     Sources = sources?.ToList(),
@@ -1236,6 +1298,10 @@ public sealed class JsonSearchOutput
     [JsonPropertyName("warnings")] public List<string> Warnings { get; init; } = [];
     [JsonPropertyName("suggestion")] public string? Suggestion { get; init; }
 
+    /// <summary>Set only when total==0: NO_RESULTS / SUSPECT_SYNTAX / EMPTY_SCOPE — the
+    /// agent-facing zero-result taxonomy (see ClassifyNoResultsAsync).</summary>
+    [JsonPropertyName("error_type")] public string? ErrorType { get; init; }
+
     /// <summary>Field → count distribution across the shown results (openalex only) —
     /// the cross-discipline signal.</summary>
     [JsonPropertyName("fields")] public IReadOnlyDictionary<string, int>? Fields { get; init; }
@@ -1311,6 +1377,13 @@ public sealed class JsonErrorOutput
     [JsonPropertyName("error")] public string Error { get; init; } = "";
     [JsonPropertyName("exit_code")] public int ExitCode { get; init; }
 
+    /// <summary>Machine-readable failure class: NETWORK_ERROR / USAGE_ERROR / NO_RESULTS.</summary>
+    [JsonPropertyName("error_type")] public string? ErrorType { get; init; }
+
+    /// <summary>Network failures only — true when the transport error typically clears on
+    /// retry (429/502/503, timeout); false for wiring-level errors (DNS, 404).</summary>
+    [JsonPropertyName("retryable")] public bool? Retryable { get; init; }
+
     /// <summary>Actionable fallbacks (wait/switch database/agent web tools) on network failures.</summary>
     [JsonPropertyName("hint")] public string? Hint { get; init; }
 }
@@ -1341,6 +1414,11 @@ public sealed class JsonArticle
 
     /// <summary>HAL docType_s (ART, COMM, THESE, COUV, OUV, HDR, ...). Null on other databases.</summary>
     [JsonPropertyName("document_type")] public string? DocumentType { get; init; }
+
+    /// <summary>Publication types per the source database (pubmed PublicationTypeList,
+    /// europepmc pubTypeList) — the evidence-grading key (RCT vs Review vs Comment).
+    /// Null on databases without the concept.</summary>
+    [JsonPropertyName("publication_types")] public IReadOnlyList<string>? PublicationTypes { get; init; }
 
     /// <summary>IA search-inside match context with page ref (e.g. "p.135: ..."). Null on other databases.</summary>
     [JsonPropertyName("snippet")] public string? MatchSnippet { get; init; }

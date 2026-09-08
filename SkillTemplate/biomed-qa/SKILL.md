@@ -24,7 +24,9 @@ read_when:
 > - `europepmc` → EMBL‑EBI Europe PMC RESTful API
 > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > - `openalex` → OpenAlex API（OurResearch）
-> 结果即官方原始数据。少量增强以避免误导：未加字段限定的词自动限定到标题+摘要（`--fields tiab` 默认，`--fields all` 退回全字段；openalex 同样把年份转硬过滤、附引用计数、提供 `--sort cited_recent`）。撤稿/关注表达文献在标题后标记 `[RETRACTED]`/`[EXPRESSION OF CONCERN]`（pubmed/europepmc；openalex 无撤稿数据）。openalex 额外暴露学科维度：逐条 topic/field/domain、`Fields:` 分布行、`--field` 学科锚定与 `related_works`（跨学科联系发现）。`--explain` 查看改写，`--json` 结构化输出，`--exclude-journal` 排除上一轮发现的垃圾期刊（刊名需按输出原样复制）。
+> - `hal` → HAL（法国国家开放档案，全学科 + 学位论文/书章/报告等灰色文献；语法见 `ref/hal.md`）
+> - `all` → 跨库合并检索（并行扇出 pubmed/europepmc/openalex/arxiv/hal/ia，按 DOI/标题去重，逐条带 `sources` 标记）
+> 结果即官方原始数据。少量增强以避免误导：未加字段限定的词自动限定到标题+摘要（`--fields tiab` 默认，`--fields all` 退回全字段；openalex 同样把年份转硬过滤、附引用计数、提供 `--sort cited_recent`）。撤稿/关注表达文献在标题后标记 `[RETRACTED]`/`[EXPRESSION OF CONCERN]`（pubmed/europepmc；openalex 无撤稿数据）。pubmed/europepmc 逐条透传 `Publication types:`（RCT/Review/Comment——证据分级依据），pubmed 默认按 relevance 排序且评论类文章自动排在原始研究之后。零结果自动降级（见"已知怪癖与降级策略"）。openalex 额外暴露学科维度：逐条 topic/field/domain、`Fields:` 分布行、`--field` 学科锚定与 `related_works`（跨学科联系发现）。`--explain` 查看改写，`--json` 结构化输出，`--exclude-journal` 排除上一轮发现的垃圾期刊（刊名需按输出原样复制）。
 
 ## 工作流
 
@@ -63,7 +65,22 @@ bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
 | 跨学科 / 引用分析 | openalex | — |
 | 语义搜索（自然语言描述） | openalex --semantic | — |
 | 临床试验 | clinicaltrials | — |
-| 没有结果时 | 换另一个数据库重试 | 简化关键词再试 |
+| 法语文献 / 学位论文等灰色文献 | hal | — |
+| 不确定该用哪个库 | search all | — |
+| 没有结果时 | 换另一个数据库重试 | 简化关键词再试（工具会自动降级并提示） |
+
+### 已知怪癖与降级策略
+
+工具内置了一层"零结果自动降级"：**长关键词链在 pubmed/europepmc 上是严格 AND**——任一词不在题摘里就全灭（剂量数字 `2.4`、单位 `mg`、年份、口语填充词最常见）。零结果时工具会自动 ①去掉噪声 token（数字/单位/停用词/年份）→ ②逐词递减重试，命中后在 Notice/`--json` 的 `rewritten_query` 标注**实际生效的查询形态**。手写的布尔/引号/字段限定查询不做自动降级（尊重你的意图）。
+
+其余怪癖清单：
+
+- **PubMed 短语索引**：带引号的短语只匹配 PubMed 短语索引里存在的短语——逐字复制的论文标题也可能漏。去掉引号让词自动 AND 更稳。
+- **OpenAlex 裸 `OR` 膨胀**：顶层不括号的 OR 会让结果数膨胀到最大分支的量级（数十万）。工具已自动给各分支加括号（Notice 有提示），但结果数大时仍建议拆成单概念多次检索。
+- **OpenAlex 瞬时 502/429**：代理层偶发失败，工具自动重试（指数退避 + Retry-After）；连续失败才报 `NETWORK_ERROR`。
+- **HAL 经典专著覆盖弱**：20 世纪及以前的纸本经典（如 Ariès、van Gennep）不在开放档案，检索零命中属数据源特性——可考虑 Gallica/BNF 补充。HAL 的 `THESE`/`MEM` 为导师监督的学位论文（非同行评审），`BLOG` 最低（证据分级纪律见 `ref/hal.md`）。
+- **跨学科/人文学科主题查 pubmed 为空**：零结果输出会带 `error_type`（`--json` 同名字段）：`EMPTY_SCOPE`（openalex 探针证实主题存在、只是该库不覆盖——换库）/ `SUSPECT_SYNTAX`（降级尝试全部失败——查询本身可疑，按提示改写）/ `NO_RESULTS`（真无结果）。网络失败为 `NETWORK_ERROR` 且带 `retryable` 标记。
+- **跨学科主题**在 openalex 上可用 `--semantic`（段落式自然语言查询）避免关键词词汇偏航。
 
 ### Step 1: 理解问题 → 拆解检索策略
 

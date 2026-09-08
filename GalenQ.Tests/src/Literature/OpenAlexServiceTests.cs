@@ -897,6 +897,79 @@ public class OpenAlexServiceTests
         Assert.Equal(2, handler.Calls); // one throttle + one success, no exception
     }
 
+    // --- Top-level OR parenthesization (P0-3: bare OR explodes result counts) ---
+
+    [Fact]
+    public void ParenthesizeTopLevelOr_WrapsBareBranches()
+    {
+        // Live-verified: bare form counts 971,332 (= |obesity| alone); parenthesized = 15,579.
+        var (query, applied) = OpenAlexService.ParenthesizeTopLevelOr("semaglutide OR liraglutide obesity");
+        Assert.True(applied);
+        Assert.Equal("(semaglutide) OR (liraglutide obesity)", query);
+    }
+
+    [Fact]
+    public void ParenthesizeTopLevelOr_TwoBranches()
+    {
+        var (query, applied) = OpenAlexService.ParenthesizeTopLevelOr("semaglutide OR liraglutide");
+        Assert.True(applied);
+        Assert.Equal("(semaglutide) OR (liraglutide)", query);
+    }
+
+    [Fact]
+    public void ParenthesizeTopLevelOr_NoTopLevelOr_Unchanged()
+    {
+        var (q1, a1) = OpenAlexService.ParenthesizeTopLevelOr("semaglutide obesity");
+        Assert.False(a1);
+        Assert.Equal("semaglutide obesity", q1);
+
+        // Already grouped — leave untouched.
+        var (q2, a2) = OpenAlexService.ParenthesizeTopLevelOr("(semaglutide OR liraglutide) obesity");
+        Assert.False(a2);
+        Assert.Equal("(semaglutide OR liraglutide) obesity", q2);
+
+        // Lowercase `or` is a search term, not an operator.
+        var (q3, a3) = OpenAlexService.ParenthesizeTopLevelOr("to be or not to be");
+        Assert.False(a3);
+        Assert.Equal("to be or not to be", q3);
+
+        // OR inside quotes is part of the phrase.
+        var (q4, a4) = OpenAlexService.ParenthesizeTopLevelOr("\"fight OR flight\" response");
+        Assert.False(a4);
+
+        // OR inside a parenthesized group is not top-level.
+        var (q5, a5) = OpenAlexService.ParenthesizeTopLevelOr("vaccine AND (mrna OR adenovirus) safety");
+        Assert.False(a5);
+    }
+
+    [Fact]
+    public void ParenthesizeTopLevelOr_PartiallyGroupedBranchStaysGrouped()
+    {
+        var (query, applied) = OpenAlexService.ParenthesizeTopLevelOr("semaglutide OR (liraglutide obesity)");
+        Assert.True(applied);
+        Assert.Equal("(semaglutide) OR (liraglutide obesity)", query);
+    }
+
+    [Fact]
+    public async Task SearchAsync_TopLevelOr_ParenthesizedInRequest()
+    {
+        var json = """{ "meta": { "count": 0 }, "results": [] }""";
+        string? capturedUrl = null;
+        using var handler = new CapturingHandler(json, url => capturedUrl = url);
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "semaglutide OR liraglutide obesity",
+        });
+
+        Assert.NotNull(capturedUrl);
+        // Fields unset → All → plain search= param. Parens survive URL encoding (%28/%29).
+        Assert.Contains("search=%28semaglutide%29%20OR%20%28liraglutide%20obesity%29", capturedUrl);
+    }
+
     // --- Duplicate collapse (preprint/published pairs) ---
 
     private static string WorkJson(string id, string title, string date, int cited, string? doi = null, string? journal = null, string? field = null) =>

@@ -3,10 +3,11 @@ using System.Net;
 namespace GalenQ.Core.Literature;
 
 /// <summary>
-/// Shared transient-failure retry for all database services: 429/503 both mean "back off"
-/// (arXiv and OpenAlex use both spellings; Europe PMC throws 502/503 bursts under load).
-/// Honors the server's Retry-After header when present (capped so a misbehaving header can't
-/// hang the CLI), otherwise escalating backoff. Non-throttle errors surface immediately.
+/// Shared transient-failure retry for all database services: 429/502/503 all mean "back off"
+/// (arXiv and OpenAlex use both spellings; Europe PMC throws 502/503 bursts under load; an
+/// OpenAlex CDN 502 typically clears on a plain retry). Honors the server's Retry-After
+/// header when present (capped so a misbehaving header can't hang the CLI), otherwise
+/// escalating backoff. Non-transient errors surface immediately.
 /// </summary>
 internal static class HttpRetry
 {
@@ -18,8 +19,10 @@ internal static class HttpRetry
             if (response.IsSuccessStatusCode)
                 return await response.Content.ReadAsStringAsync();
 
-            var throttled = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
-            if (!throttled || attempt >= maxRetries)
+            var transient = response.StatusCode is HttpStatusCode.TooManyRequests
+                or HttpStatusCode.BadGateway
+                or HttpStatusCode.ServiceUnavailable;
+            if (!transient || attempt >= maxRetries)
                 throw new HttpRequestException(
                     $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase ?? "Unknown Error"}).",
                     null,

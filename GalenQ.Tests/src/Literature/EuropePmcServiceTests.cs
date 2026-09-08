@@ -378,6 +378,132 @@ public class EuropePmcServiceTests
         Assert.Null(article.RetractionType);
     }
 
+    private class SequenceHandler : HttpMessageHandler
+    {
+        private readonly string[] _responses;
+        private int _index;
+
+        public SequenceHandler(params string[] responses) => _responses = responses;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (_index >= _responses.Length)
+                throw new InvalidOperationException($"Unexpected HTTP call #{_index + 1} (only {_responses.Length} responses queued).");
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(_responses[_index++]),
+            });
+        }
+    }
+
+    // --- L2 zero-result degradation (P0-1: same ladder as PubMed) ---
+
+    [Fact]
+    public async Task SearchAsync_ZeroResults_DegradesAndReportsEffectiveQuery()
+    {
+        var zero = """{"hitCount": 0, "resultList": {"result": []}}""";
+        var hit = """
+        {
+            "hitCount": 1,
+            "resultList": {
+                "result": [
+                    {
+                        "id": "37626125",
+                        "pmid": "37626125",
+                        "source": "MED",
+                        "title": "Liraglutide and food reward",
+                        "journalTitle": "Test Journal",
+                        "firstPublicationDate": "2023-08-24"
+                    }
+                ]
+            }
+        }
+        """;
+        using var handler = new SequenceHandler(zero, hit);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "semaglutide 2.4 mg food craving reward",
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("degraded automatically", result.Notice);
+        Assert.Contains("effective query: 'semaglutide food craving reward'", result.Notice);
+        Assert.Contains("TITLE_ABS:semaglutide", result.RewrittenQuery);
+        Assert.False(result.DegradationExhausted);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AllVariantsZero_MarksDegradationExhausted()
+    {
+        var zero = """{"hitCount": 0, "resultList": {"result": []}}""";
+        using var handler = new SequenceHandler(zero, zero, zero, zero, zero);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "semaglutide food craving reward brain fMRI",
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.True(result.DegradationExhausted);
+    }
+
+    // --- Publication types passthrough (P1-2) ---
+
+    [Fact]
+    public async Task SearchAsync_ParsesPubTypeList()
+    {
+        var json = """
+        {
+            "hitCount": 1,
+            "resultList": {
+                "result": [
+                    {
+                        "id": "27295427",
+                        "pmid": "27295427",
+                        "source": "MED",
+                        "title": "Liraglutide and Cardiovascular Outcomes in Type 2 Diabetes.",
+                        "pubTypeList": {
+                            "pubType": [
+                                "Research Support, Non-U.S. Gov't",
+                                "research-article",
+                                "Multicenter Study",
+                                "Randomized Controlled Trial",
+                                "Journal Article"
+                            ]
+                        }
+                    }
+                ]
+            }
+        }
+        """;
+        using var handler = new MockHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var service = new EuropePmcService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "europepmc",
+            Query = "liraglutide LEADER",
+        });
+
+        var article = Assert.Single(result.Articles);
+        Assert.NotNull(article.PublicationTypes);
+        Assert.Equal(5, article.PublicationTypes.Count);
+        Assert.Contains("Randomized Controlled Trial", article.PublicationTypes);
+        Assert.Contains("research-article", article.PublicationTypes);
+    }
+
     private class MockHttpHandler : HttpMessageHandler
     {
         private readonly string _responseJson;

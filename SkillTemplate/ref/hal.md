@@ -4,6 +4,8 @@ Basic: `bin/GalenQ search hal "<query>"`
 
 HAL (hyper articles en ligne) is the French national open archive — 4.6M+ records, **all disciplines**, run by CCSD (CNRS). Free public Solr API, **no API key needed**. Its distinctive value: gray literature the journal-indexed databases never see — theses (188K), book chapters (410K), habilitation memoirs (HDR), reports. France's STEM output is mostly English; searching HAL does not require French. Content is mixed OA — some records are metadata-only (publisher embargo); the full text is often on hal.science even when the journal version is paywalled.
 
+**Coverage boundary — 20th-century-and-earlier print classics are NOT here.** HAL is a deposit archive (founded 2001); pre-digital monographs (Ariès, Hertz, van Gennep, ...) exist only when someone retro-deposited them, which is rare. A zero-hit search for a classic title is a data-source property, not a query problem — for that corpus switch to Gallica (BNF's digitized national heritage) or your library's catalog. Also mind the evidence-grade of what HAL *does* return: `THESE`/`MEM` are supervisor-reviewed rather than peer-reviewed, and `BLOG` is the weakest tier (see Document types below).
+
 ## Automatic field scoping (default)
 
 Unqualified terms are auto-prefixed `title_t:` / `abstract_t:` as an OR-pair (`(title_t:urban OR abstract_t:urban)`) — HAL's bare default (edismax) searches every indexed field including keywords and full text, a pollution vector. `--fields title` maps to `title_t:` alone, `abstract` to `abstract_t:`. `--fields all` disables; `--explain` shows the rewrite.
@@ -61,7 +63,10 @@ Per-result `document_type` (JSON) / `Type:` line (text) carries HAL's `docType_s
 | `OUV` | Book (ouvrage) | the book-form scholarship of the SHS tradition |
 | `HDR` | Habilitation à diriger des recherches | mid-career accreditation memoir — a senior expert's whole-field synthesis; an underused review genre |
 | `REPORT` | Technical report | |
+| `BLOG` | Blog post | lowest evidence tier — opinion/communication, not scholarship |
 | `UNDEFINED` | Unclassified deposit | quality varies |
+
+Evidence-grade discipline: `ART` (peer-reviewed) > `COMM`/`COUV`/`OUV` (varying review) > `THESE`/`HDR` (supervisor-reviewed, not peer-reviewed — still valuable as exhaustive syntheses) > `REPORT` > `BLOG`. Weight citations accordingly.
 
 Limit a search: `docType_s:THESE`, `docType_s:COUV OR docType_s:OUV`, etc.
 
