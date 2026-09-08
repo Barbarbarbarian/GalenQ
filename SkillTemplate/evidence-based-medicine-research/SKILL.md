@@ -15,6 +15,7 @@ read_when:
 
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ`（或 `bin/GalenQ.exe`）是文献检索 CLI。
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
+> **按库入口（busybox）：** `bin/GalenQ install-links <dir>` 生成 `pubmed.exe` 等按库入口（等价 `search <db>`，自带 `--help`）；pubmed 入口额外支持 `--pubtype "Randomized Controlled Trial; Meta-Analysis"`（多值概念内 OR）与 `--mesh "MeSH Heading"`——按证据等级直接过滤的推荐路径。
 > **数据来源：** 各子命令直接调用对应数据库的官方 API——
 > > - `pubmed` → NCBI E‑utilities（PubMed）
 > > - `europepmc` → EMBL‑EBI Europe PMC RESTful API

@@ -17,6 +17,7 @@ read_when:
 
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ` 或 `bin/GalenQ.exe`。
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
+> **按库入口（busybox）：** `bin/GalenQ install-links <dir>` 可生成 `pubmed.exe`/`openalex.exe` 等按库入口（Windows 硬链接 / Unix 符号链接），以库名直接调用等价于 `search <db>`，并解锁库专属参数——pubmed `--mesh "MeSH Heading"`、`--pubtype "Randomized Controlled Trial; Meta-Analysis"`（多值分号分隔、概念内 OR）。入口自带 `--help`（仅显示该库参数）。
 > **查询语法：** 各数据库的详细查询语法见本目录下的 `ref/`（按数据库拆分）。
 >
 > **数据来源：** 各子命令直接调用对应数据库的官方 API——

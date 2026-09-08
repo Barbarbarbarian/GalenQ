@@ -16,6 +16,7 @@ read_when:
 
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/GalenQ` 或 `bin/GalenQ.exe`。
 > 所有 `galenq` 命令均通过 `bin/GalenQ` 执行。
+> **按库入口（busybox）：** `bin/GalenQ install-links <dir>` 生成 `openalex.exe`/`hal.exe`/`arxiv.exe` 等按库入口（等价 `search <db>`，自带 `--help`）；hal 入口额外支持 `--doc-type "THESE; HDR"`（灰色文献：学位论文/特许研究 memoir 过滤）。
 > **查询语法：** 各数据库的详细查询语法见本目录下的 `ref/`（按数据库拆分）。
 >
 > **数据来源：** 各子命令直接调用对应数据库的官方 API——
