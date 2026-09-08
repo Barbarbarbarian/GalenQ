@@ -14,6 +14,38 @@ using GalenQ.Core.InternetArchive;
 
 Console.OutputEncoding = Encoding.UTF8;
 
+// --- Busybox routing (R-3): one binary, N entry names ---
+// argv[0] (the invoked name — copy/hardlink of the exe) routes to that database's search
+// mode. MUST read GetCommandLineArgs()[0], never ProcessPath: the latter resolves back to
+// the original file and would destroy the routing. GalenQ/unknown names fall through to
+// the full multi-command interface, so the classic `search <db>` path is untouched.
+var invokedAs = Environment.GetCommandLineArgs().FirstOrDefault() ?? "";
+var busyboxDb = BusyboxRouting.Resolve(invokedAs);
+if (busyboxDb is not null)
+{
+    if (args.Any(a => a is "--help" or "-h"))
+    {
+        Console.WriteLine(BusyboxHelp(busyboxDb));
+        return 0;
+    }
+    if (args.Any(a => a is "--version"))
+    {
+        args = ["--version"]; // defer to the root command's built-in version output
+    }
+    else
+    {
+        var (query, restOpts, mesh, pubTypes, docTypes, deepError) = ParseBusyboxDeep(busyboxDb, args);
+        if (deepError is not null)
+        {
+            Console.Error.WriteLine(deepError);
+            return 1;
+        }
+        var clauses = BusyboxRouting.BuildDeepClauses(busyboxDb, mesh, pubTypes, docTypes);
+        var augmented = string.IsNullOrEmpty(clauses) ? query : $"({query}) AND {clauses}";
+        args = ["search", busyboxDb, augmented, .. restOpts];
+    }
+}
+
 var rootCmd = new RootCommand("GalenQ — academic literature search tool");
 
 // search command
@@ -216,16 +248,15 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
         var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}).";
-        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable };
-        var hint = BuildFallbackHint(db, query, throttled);
+        // R-1: 502/504 is a gateway failure, NOT throttling — the advice differs (check proxy
+        // vs wait). Both stay retryable=true; text hint, error_type and retryable agree.
+        var kind = FailureHints.Classify(ex);
+        var hint = FailureHints.BuildFallbackHint(db, query, kind);
         Console.Error.WriteLine(msg);
         Console.Error.WriteLine(hint);
         if (verbose)
             Console.Error.WriteLine(ex);
-        // retryable: throttle/transient statuses and timeouts clear on retry; DNS/wiring
-        // errors usually don't — the agent decides whether to loop or surface to the user.
-        var retryable = throttled || ex is TaskCanceledException;
-        PrintJsonError(json, msg, ExitNetwork, hint, "NETWORK_ERROR", retryable);
+        PrintJsonError(json, msg, ExitNetwork, hint, "NETWORK_ERROR", FailureHints.IsRetryable(ex));
         return ExitNetwork;
     }
 
@@ -252,7 +283,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         // from "this database doesn't cover the topic" from "the topic genuinely has nothing".
         var (errorType, scopeNote) = await ClassifyNoResultsAsync(db, query, result.DegradationExhausted);
         var scopeHint = scopeNote is null ? "" : $" — {scopeNote}";
-        var suggestions = FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
+        var suggestions = FailureHints.FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
         if (errorType == "EMPTY_SCOPE")
             suggestions.Insert(0, $"galenq search openalex \"{query}\"");
         suggestions = suggestions.Distinct().ToList();
@@ -413,11 +444,11 @@ fetchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     {
         // Same semantic exit code and fallback guidance as search (was: generic exit 1).
         var msg = $"{db} request failed ({ex.GetType().Name}: {ex.Message}).";
-        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
-        var hint = BuildFallbackHint(db, string.Join(",", allIds.Take(1)), throttled);
+        var kind = FailureHints.Classify(ex);
+        var hint = FailureHints.BuildFallbackHint(db, string.Join(",", allIds.Take(1)), kind);
         Console.Error.WriteLine(msg);
         Console.Error.WriteLine(hint);
-        PrintJsonError(json, msg, 2, hint);
+        PrintJsonError(json, msg, 2, hint, "NETWORK_ERROR", FailureHints.IsRetryable(ex));
         return 2;
     }
 
@@ -493,11 +524,11 @@ relatedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
         var msg = $"openalex request failed ({ex.GetType().Name}: {ex.Message}).";
-        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
-        var hint = BuildFallbackHint("openalex", id, throttled);
+        var kind = FailureHints.Classify(ex);
+        var hint = FailureHints.BuildFallbackHint("openalex", id, kind);
         Console.Error.WriteLine(msg);
         Console.Error.WriteLine(hint);
-        PrintJsonError(json, msg, ExitNetwork, hint);
+        PrintJsonError(json, msg, ExitNetwork, hint, "NETWORK_ERROR", FailureHints.IsRetryable(ex));
         return ExitNetwork;
     }
 
@@ -645,11 +676,11 @@ citedCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
         var msg = $"openalex request failed ({ex.GetType().Name}: {ex.Message}).";
-        var throttled = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable };
-        var hint = BuildFallbackHint("openalex", id, throttled);
+        var kind = FailureHints.Classify(ex);
+        var hint = FailureHints.BuildFallbackHint("openalex", id, kind);
         Console.Error.WriteLine(msg);
         Console.Error.WriteLine(hint);
-        PrintJsonError(json, msg, ExitNetwork, hint);
+        PrintJsonError(json, msg, ExitNetwork, hint, "NETWORK_ERROR", FailureHints.IsRetryable(ex));
         return ExitNetwork;
     }
 
@@ -769,8 +800,70 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("    sorts: relevance | fields: none (whole-book full-text is the point; query verbatim) | retraction: no");
     Console.WriteLine("    also: per-result match snippet with page ref (p.135: ...) | availability varies (read online vs lending-only)");
     Console.WriteLine("    note: no citation data, no discipline taxonomy — pairs with openalex for metadata and hal for francophone archives");
+    Console.WriteLine();
+    Console.WriteLine("Busybox entries: copy/hardlink GalenQ.exe as pubmed.exe, openalex.exe, ... — the invoked");
+    Console.WriteLine("name routes to that database (per-entry --help, deep parameters like pubmed --mesh/--pubtype,");
+    Console.WriteLine("hal --doc-type). 'galenq install-links <dir>' creates them (hard links same-volume).");
 });
 rootCmd.Subcommands.Add(databasesCmd);
+
+// install-links — materialize the busybox entry points (R-3): hard links on the same
+// volume (no admin/developer-mode needed on Windows), copies as the cross-volume fallback.
+var installLinksCmd = new Command("install-links", "Create per-database busybox entry points (pubmed.exe, openalex.exe, ...) in a directory");
+var installDirArg = new Argument<string>("directory") { Description = "Target directory (created if missing). Same volume → hard links; otherwise file copies." };
+installLinksCmd.Arguments.Add(installDirArg);
+installLinksCmd.SetAction(parseResult =>
+{
+    var dir = parseResult.GetValue(installDirArg)!;
+    // Here we deliberately use the REAL binary path — linking from argv[0] would chain
+    // entry names instead of the actual content.
+    var source = Environment.ProcessPath;
+    if (source is null || !File.Exists(source))
+    {
+        Console.Error.WriteLine("Cannot locate the running executable to link from.");
+        return 1;
+    }
+    try
+    {
+        Directory.CreateDirectory(dir);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Cannot create directory '{dir}': {ex.Message}");
+        return 1;
+    }
+    var dirFull = Path.GetFullPath(dir);
+    foreach (var db in BusyboxRouting.EntryDatabases)
+    {
+        var target = Path.Combine(dirFull, $"{db}.exe");
+        try
+        {
+            File.Delete(target);
+            // .NET's File class has no hard-link API — kernel32 it is. AOT-safe via
+            // source-generated marshalling. Returns false on failure (e.g. cross-volume).
+            if (Win32.CreateHardLinkW(target, source, 0) == 0)
+                throw new IOException($"CreateHardLink failed (win32 error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
+            Console.WriteLine($"  {db}.exe  (hard link)");
+        }
+        catch (IOException)
+        {
+            try
+            {
+                File.Copy(source, target, overwrite: true);
+                Console.WriteLine($"  {db}.exe  (copy — cross-volume or link unavailable)");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"  {db}.exe  FAILED: {ex.Message}");
+                return 1;
+            }
+        }
+    }
+    Console.WriteLine($"Busybox entries ready in {dirFull} — e.g. {Path.Combine(dirFull, "pubmed.exe")} '<query>' --max 5");
+    Console.WriteLine("Each entry routes to its database (per-entry --help) — GalenQ.exe and unknown names keep the full interface.");
+    return 0;
+});
+rootCmd.Subcommands.Add(installLinksCmd);
 
 static ILiteratureService? CreateService(string db)
 {
@@ -1077,56 +1170,75 @@ static string? TruncateAbstract(string? text, int? maxChars)
     return text[..maxChars.Value] + "... [truncated]";
 }
 
-// Cross-database fallback suggestions for the no-results path (copy-pasteable commands).
-// Chain: pubmed → europepmc → openalex (per biomed workflow), so an agent that misses twice
-// gets the next two hops printed in one shot.
-static string[] FallbackDatabases(string db) => db.ToLowerInvariant() switch
-{
-    "pubmed" => ["europepmc", "openalex"],
-    "europepmc" => ["openalex", "pubmed"],
-    "openalex" => ["europepmc", "pubmed"],
-    "clinicaltrials" => ["pubmed", "europepmc"],
-    "arxiv" => ["openalex", "europepmc"],
-    "hal" => ["openalex", "europepmc"],
-    "ia" => ["openalex", "europepmc"],
-    _ => ["europepmc"],
-};
+// Cross-database fallback suggestions moved to Core (FailureHints.FallbackDatabases) so the
+// gateway/throttle hint split is unit-tested there.
 
-// Structured zero-result classification for agents:
-//   EMPTY_SCOPE     — the topic exists elsewhere (one cheap openalex probe proves it); this
-//                     database just doesn't cover it (archaeology on pubmed).
-//   SUSPECT_SYNTAX — even the degradation ladder (denoise → token reduction) found nothing;
-//                     with 4+ keyword tokens, the query itself is the prime suspect.
-//   NO_RESULTS      — a short, well-formed query that genuinely matches nothing here.
+// Structured zero-result classification for agents (R-2):
+//   EMPTY_SCOPE      — a wide-coverage probe (openalex, fallback europepmc) proved the topic
+//                      exists elsewhere; this database just doesn't cover it.
+//   NETWORK_DEGRADED — the probe itself died on the network: the classification is
+//                      unreliable and must NOT be read as "query is broken". Retry first.
+//   SUSPECT_SYNTAX   — probe answered "nothing anywhere" AND the degradation ladder
+//                      (denoise → token reduction) found nothing: the query is the suspect.
+//   NO_RESULTS       — a short, well-formed query that genuinely matches nothing here.
 static async Task<(string ErrorType, string? Note)> ClassifyNoResultsAsync(string db, string query, bool degradationExhausted)
 {
+    var primary = ProbeOutcome.NotAttempted;
+    var fallback = ProbeOutcome.NotAttempted;
+    var probeDb = "openalex";
+    var probeCount = 0;
+
     if (!db.Equals("openalex", StringComparison.OrdinalIgnoreCase))
     {
-        try
+        (primary, probeCount) = await ProbeTopicAsync("openalex", query);
+        if (primary == ProbeOutcome.Failed &&
+            !db.Equals("europepmc", StringComparison.OrdinalIgnoreCase))
         {
-            using var http = new HttpClient();
-            var probe = new OpenAlexService(http);
-            var r = await probe.SearchAsync(new SearchRequest
+            // Fallback probe: europepmc can only CONFIRM coverage (it's biomed-limited too —
+            // a Miss there proves nothing about, say, humanities topics), never refute it.
+            var (outcome, count) = await ProbeTopicAsync("europepmc", query);
+            fallback = outcome;
+            if (fallback == ProbeOutcome.Hit)
             {
-                Database = "openalex",
-                Query = query,
-                MaxResults = 1,
-                Fields = FieldScope.All,
-            });
-            if (r.TotalCount > 0)
-                return ("EMPTY_SCOPE", $"the topic exists (openalex finds {r.TotalCount:N0} works) but is outside {db}'s scope — switch database");
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            // Probe failure must not mask the original zero-result — fall through to the
-            // syntax/no-results split below.
+                probeDb = "europepmc";
+                probeCount = count;
+            }
         }
     }
 
     var tokens = query.Split((char[]?)null!, StringSplitOptions.RemoveEmptyEntries);
-    if (degradationExhausted || tokens.Length >= 4)
-        return ("SUSPECT_SYNTAX", null);
-    return ("NO_RESULTS", null);
+    var errorType = ZeroResultClassification.Classify(primary, fallback, degradationExhausted, tokens.Length);
+
+    var note = errorType switch
+    {
+        "EMPTY_SCOPE" => $"the topic exists ({probeDb} finds {probeCount:N0} works) but is outside {db}'s scope — switch database",
+        "NETWORK_DEGRADED" => "classification unreliable — the cross-database scope probe failed (network); the zero-result cause is unknown. Retry before concluding the query is broken",
+        _ => null,
+    };
+    return (errorType, note);
+}
+
+// One cheap search (max 1) against a wide-coverage database to ask "does this topic exist
+// anywhere?". Network failures surface as Failed — they must never masquerade as Missed.
+static async Task<(ProbeOutcome Outcome, int Count)> ProbeTopicAsync(string probeDb, string query)
+{
+    try
+    {
+        using var http = new HttpClient();
+        var service = CreateService(probeDb)!;
+        var r = await service.SearchAsync(new SearchRequest
+        {
+            Database = probeDb,
+            Query = query,
+            MaxResults = 1,
+            Fields = FieldScope.All,
+        });
+        return r.TotalCount > 0 ? (ProbeOutcome.Hit, r.TotalCount) : (ProbeOutcome.Missed, 0);
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        return (ProbeOutcome.Failed, 0);
+    }
 }
 
 // Journal names can contain commas ("Hematology (Amsterdam, Netherlands)") — prefer semicolons
@@ -1138,41 +1250,280 @@ static List<string> SplitNames(string? raw)
     return raw.Split(delim, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
 }
 
-// Actionable fallbacks for the network/rate-limit failure path: wait-and-retry, switch database
-// (copy-pasteable), or let the AGENT use its own web tools on the database's browsable interface —
-// GalenQ is not the only route to the data.
-static string BuildFallbackHint(string db, string query, bool throttled)
+// Busybox deep-parameter pre-parse: pulls --mesh/--pubtype (pubmed) and --doc-type (hal)
+// plus the positional query out of the entry's args; everything else passes through to the
+// shared `search` surface. Deep options on entries that don't support them are NOT consumed
+// here — they flow on and the shared parser rejects them as unknown options (clear error).
+static (string Query, List<string> RestOptions, List<string> Mesh, List<string> PubTypes, List<string> DocTypes, string? Error) ParseBusyboxDeep(string db, string[] args)
 {
-    var head = throttled
-        ? "Rate-limited by the server (429/503) — usually a transient, IP-based window, not a query problem."
-        : "Network-level failure.";
-    var alts = string.Join(" | ", FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\""));
-    return $"""
-        {head} Fallback options:
-          1. Wait and retry — rate-limit windows typically clear within minutes.
-          2. Switch database: {alts}
-          3. Agents: fetch the database directly with your browser/web-search/HTTP tools:
-             {WebUiUrl(db, query)}
-        """;
+    var rest = new List<string>();
+    var mesh = new List<string>();
+    var pubTypes = new List<string>();
+    var docTypes = new List<string>();
+    string? query = null;
+
+    string? TakeValue(string token, ref int i)
+    {
+        var eq = token.IndexOf('=');
+        if (eq >= 0) return token[(eq + 1)..];
+        if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
+        {
+            i++;
+            return args[i];
+        }
+        return null;
+    }
+
+    void AddMulti(List<string> sink, string value) =>
+        sink.AddRange(value.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+
+    for (var i = 0; i < args.Length; i++)
+    {
+        var token = args[i];
+        if ((token is "--mesh" || token.StartsWith("--mesh=")) && db == "pubmed")
+        {
+            var v = TakeValue(token, ref i);
+            if (v is null) return ("", rest, mesh, pubTypes, docTypes, "--mesh requires a value: --mesh \"MeSH Heading; Another\"");
+            AddMulti(mesh, v);
+        }
+        else if ((token is "--pubtype" || token.StartsWith("--pubtype=")) && db == "pubmed")
+        {
+            var v = TakeValue(token, ref i);
+            if (v is null) return ("", rest, mesh, pubTypes, docTypes, "--pubtype requires a value: --pubtype \"Randomized Controlled Trial; Meta-Analysis\"");
+            AddMulti(pubTypes, v);
+        }
+        else if ((token is "--doc-type" || token.StartsWith("--doc-type=")) && db == "hal")
+        {
+            var v = TakeValue(token, ref i);
+            if (v is null) return ("", rest, mesh, pubTypes, docTypes, "--doc-type requires a value: --doc-type \"THESE; COUV\" (ART/COMM/THESE/COUV/OUV/HDR/REPORT/BLOG)");
+            AddMulti(docTypes, v);
+        }
+        else if (token.StartsWith('-'))
+        {
+            rest.Add(token);
+        }
+        else if (query is null)
+        {
+            query = token;
+        }
+        else
+        {
+            rest.Add(token); // extra positional — the shared parser will flag it
+        }
+    }
+
+    if (query is null && (mesh.Count > 0 || pubTypes.Count > 0 || docTypes.Count > 0))
+        return ("", rest, mesh, pubTypes, docTypes, "A query is required alongside the deep parameters: pubmed '<query>' --pubtype \"...\"");
+    return (query ?? "", rest, mesh, pubTypes, docTypes, null);
 }
 
-// A URL the agent's non-GalenQ tools can consume: browsable HTML search pages, or (openalex)
-// the API endpoint itself — directly fetchable as JSON.
-static string WebUiUrl(string db, string query)
+// Per-entry help pages: the busybox increment over `search <db>` is a per-database surface,
+// so `pubmed --help` must show pubmed's options only — not the shared union. Hand-authored
+// on purpose: the shared System.CommandLine tree renders one page for all databases.
+static string BusyboxHelp(string db) => db switch
 {
-    var q = Uri.EscapeDataString(query);
-    return db.ToLowerInvariant() switch
-    {
-        "pubmed" => $"https://pubmed.ncbi.nlm.nih.gov/?term={q}",
-        "europepmc" => $"https://europepmc.org/search?query={q}",
-        "clinicaltrials" => $"https://clinicaltrials.gov/search?term={q}",
-        "openalex" => $"https://api.openalex.org/works?search={q}",
-        "arxiv" => $"https://arxiv.org/search/?query={q}&searchtype=all",
-        "hal" => $"https://hal.science/search/index/?q={q}",
-        "ia" => $"https://archive.org/search?query={q}&sin=TXT",
-        _ => $"https://www.google.com/search?q={q}",
-    };
-}
+    "pubmed" => """
+        GalenQ pubmed — biomedical literature (NCBI E-utilities)
+
+        USAGE:
+          pubmed "<query>" [options]        ≡ GalenQ search pubmed "<query>" [options]
+
+        PUBMED DEEP PARAMETERS:
+          --mesh "<headings>"     Limit to MeSH heading(s); semicolon = OR within the concept
+                                  e.g. --mesh "Diabetes Mellitus, Type 2; Insulin Resistance"
+          --pubtype "<types>"     Limit to publication type(s); semicolon = OR
+                                  e.g. --pubtype "Randomized Controlled Trial; Meta-Analysis"
+          Field tags pass through verbatim: asthma[ti], smith[au], "systematic review"[sb]
+
+        OPTIONS (pubmed-relevant):
+          --max N                 Results per page (default 20)         --offset N
+          --sort pub_date|relevance  Default: relevance; commentary ranked below primary research
+          --fields tiab|title|abstract|all   Scope of unqualified terms (default tiab)
+          --exclude-journal "A;B" Server-side journal exclusion (exact NLM title)
+          --json                  Structured output (incl. publication_types, retraction flags)
+          --no-abstract, --explain, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          Zero results auto-degrade (drop noise tokens → term reduction); the Notice names
+          the effective query. Long chains are strict ANDs — fewer, specific terms win.
+          PubMed's API has no citation-count sort.
+          fetch/related/cited stay on the main binary: GalenQ fetch pubmed <PMID>
+
+        EXAMPLES:
+          pubmed 'semaglutide cardiovascular outcomes obesity' --max 5
+          pubmed 'diabetes' --pubtype "Meta-Analysis" --max 5 --json
+          pubmed '"loss of recent memory"[ti]'
+
+        Full database matrix: GalenQ databases
+        """,
+    "europepmc" => """
+        GalenQ europepmc — biomedical literature + preprints (EMBL-EBI)
+
+        USAGE:
+          europepmc "<query>" [options]     ≡ GalenQ search europepmc "<query>" [options]
+
+        OPTIONS (europepmc-relevant):
+          --max N                 Results per page (default 20)
+          --sort pub_date|cited   Default: relevance
+          --fields tiab|title|abstract|all   Scope of unqualified terms (default tiab)
+          --exclude-journal "A;B" Server-side journal exclusion (exact title)
+          --json                  Structured output (publication_types, retraction flags)
+          --no-abstract, --explain, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          Zero results auto-degrade (drop noise tokens → term reduction).
+          Free full text for OA records; no --offset (cursor pagination server-side).
+          fetch stays on the main binary: GalenQ fetch europepmc <PMID|ID>
+
+        EXAMPLES:
+          europepmc 'liraglutide cardiovascular outcomes' --max 5
+          europepmc 'CRISPR sickle cell' --sort cited --max 5
+
+        Full database matrix: GalenQ databases
+        """,
+    "openalex" => """
+        GalenQ openalex — all-discipline scholarly index + citation graph (OurResearch)
+
+        USAGE:
+          openalex "<query>" [options]      ≡ GalenQ search openalex "<query>" [options]
+
+        OPENALEX DEEP PARAMETERS:
+          --semantic              Paragraph-length natural-language queries (embedding search)
+
+        OPTIONS (openalex-relevant):
+          --max N                 Results per page (default 20)         --offset N
+          --sort pub_date|cited|cited_recent   Default: relevance
+          --fields tiab|title|abstract|all     Scope of unqualified terms (default tiab)
+          --field "<names>"       Discipline scoping, comma-separated (e.g. 'computer science')
+          --exclude-field "A;B"   Client-side discipline exclusion
+          --show-score            Per-result citation line (total + last 3y)
+          --json                  Structured output (topic/field/domain, citations, flags)
+          --no-abstract, --explain, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          A year token (2025) becomes a hard publication-year filter.
+          Bare top-level OR is auto-parenthesized (OpenAlex misparses it — counts explode).
+          related/cited stay on the main binary: GalenQ related openalex <W-id|DOI>
+
+        EXAMPLES:
+          openalex 'foundation model protein structure' --max 5
+          openalex 'how do scholars study burial rituals' --semantic --max 5
+          openalex '"graph neural networks"' --sort cited_recent --max 5
+
+        Full database matrix: GalenQ databases
+        """,
+    "clinicaltrials" => """
+        GalenQ clinicaltrials — trial registry (ClinicalTrials.gov, NLM v2 API)
+
+        USAGE:
+          clinicaltrials "<query>" [options]  ≡ GalenQ search clinicaltrials "<query>" [options]
+
+        OPTIONS:
+          --max N                 Results per page (default 20)         --offset N
+          --sort pub_date|relevance   Default: relevance
+          --json                  Structured output
+          --no-abstract, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          Keyword API — no --fields scoping, no journal metadata, no retraction concept.
+          Registry records rarely carry DOIs; excluded from `search all` merging.
+          fetch stays on the main binary: GalenQ fetch clinicaltrials <NCT...>
+
+        EXAMPLES:
+          clinicaltrials 'semaglutide obesity' --max 5
+          clinicaltrials 'AMBAR albumin Alzheimer' --max 5
+
+        Full database matrix: GalenQ databases
+        """,
+    "arxiv" => """
+        GalenQ arxiv — preprints: physics, math, CS, statistics, quant biology (Cornell)
+
+        USAGE:
+          arxiv "<query>" [options]         ≡ GalenQ search arxiv "<query>" [options]
+
+        ARXIV DEEP PARAMETERS:
+          --field "<groups>"      Scope by group, comma-separated: computer science,
+                                  mathematics, physics, quantitative biology, ...
+
+        OPTIONS (arxiv-relevant):
+          --max N                 Results per page (default 20)         --offset N
+          --sort relevance|pub_date   Default: relevance
+          --fields tiab|title|abstract|all   Scope of unqualified terms (default tiab)
+          --exclude-field "A;B"   Client-side group exclusion
+          --json                  Structured output
+          --no-abstract, --explain, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          A year token becomes a submittedDate range filter. No citation data (no cited sorts).
+          Rate limiting is IP-based — 429s auto-retry with backoff.
+          fetch stays on the main binary: GalenQ fetch arxiv <id>
+
+        EXAMPLES:
+          arxiv 'protein language model' --max 5
+          arxiv 'diffusion models' --field 'computer science' --max 5
+
+        Full database matrix: GalenQ databases
+        """,
+    "hal" => """
+        GalenQ hal — French national open archive, all disciplines + gray literature (CCSD)
+
+        USAGE:
+          hal "<query>" [options]           ≡ GalenQ search hal "<query>" [options]
+
+        HAL DEEP PARAMETERS:
+          --doc-type "<codes>"   Limit to document type(s), semicolon = OR; codes are
+                                case-insensitive: ART, COMM, THESE, COUV, OUV, HDR, REPORT, BLOG
+                                e.g. --doc-type "THESE; HDR" (theses + habilitation memoirs)
+
+        OPTIONS (hal-relevant):
+          --max N                 Results per page (default 20)         --offset N
+          --sort relevance|newest Default: relevance
+          --fields tiab|title|abstract|all   Scope of unqualified terms (default tiab)
+          --field "<domains>"     Discipline scoping: social sciences, life sciences, ...
+          --exclude-field "A;B"   Client-side domain exclusion
+          --json                  Structured output (document_type per result)
+          --no-abstract, --explain, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          A year token becomes a producedDate range filter. Author search needs the explicit
+          form: authFullName_s:"Jean Dupont" (unaccented, proper case — _s fields are exact).
+          Evidence grade: ART (peer-reviewed) > THESE/HDR (supervisor-reviewed) > BLOG (lowest).
+          20th-century print classics are NOT in HAL — try Gallica/BNF for that corpus.
+          fetch stays on the main binary: GalenQ fetch hal <hal-id|DOI|docid>
+
+        EXAMPLES:
+          hal 'morphogenesis' --doc-type THESE --max 5
+          hal 'algorithmic decision-making' --field 'social sciences' --max 5
+
+        Full database matrix: GalenQ databases
+        """,
+    "ia" => """
+        GalenQ ia — Internet Archive full-text search INSIDE books & documents
+
+        USAGE:
+          ia "<query>" [options]            ≡ GalenQ search ia "<query>" [options]
+
+        OPTIONS:
+          --max N                 Results per page (default 20)         --offset N
+          --sort relevance        Default (and only) sort
+          --json                  Structured output (per-result match snippet with page ref)
+          --no-abstract, --verbose, --max-abstract-chars N
+
+        BEHAVIOR NOTES:
+          This searches WHOLE BOOKS (page-level hits) — phrases shine: '"cognitive debt"'.
+          No --fields (full text is the point), no citation data, no discipline taxonomy.
+          Availability varies: fully readable vs lending-only (1 loan).
+          For metadata-level search of the same works, switch to openalex.
+          fetch stays on the main binary: GalenQ fetch ia <identifier>
+
+        EXAMPLES:
+          ia '"rites of passage"' --max 5
+          ia 'vital burst sociology' --max 5
+
+        Full database matrix: GalenQ databases
+        """,
+    _ => "Unknown entry. Run GalenQ --help for the full interface.",
+};
 
 static void PrintJsonError(bool json, string message, int exitCode, string? hint = null,
     string? errorType = null, bool? retryable = null)
@@ -1438,3 +1789,10 @@ public sealed class JsonArticle
 [JsonSerializable(typeof(JsonCitedOutput))]
 [JsonSerializable(typeof(JsonErrorOutput))]
 internal partial class CliJsonContext : JsonSerializerContext { }
+
+internal static class Win32
+{
+    // BOOL as int: blittable, no marshalling metadata needed. AOT-safe.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    internal static extern int CreateHardLinkW(string lpFileName, string lpExistingFileName, nint lpSecurityAttributes);
+}

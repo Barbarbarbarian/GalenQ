@@ -81,9 +81,12 @@ galenq fetch <db> <id> [--json] [--max-abstract-chars N]
 galenq related openalex <W-id|DOI>    # 滚雪球：related_works 图，相似度序（仅 openalex）
 galenq cited openalex <W-id|DOI>      # 想法扩散：引用者按学科分布，跨域引用者打标（仅 openalex）
 galenq databases     # 逐库特性矩阵
+galenq install-links <dir>        # busybox：为每个库创建入口 exe（同卷硬链接，跨卷复制）
 ```
 
-退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。`search all`：全库失败=2，合并后零结果=3，单库失败降级为警告。
+**Busybox 入口（argv[0] 路由）**：exe 以库名复制/硬链接后（`pubmed.exe`、`hal.exe`…）直接调用即等价 `search <db>`，并暴露库专属深度参数——pubmed `--mesh`/`--pubtype`、hal `--doc-type`（多值分号分隔、概念内 OR，以 AND 并入查询；`[mh]`/`[pt]`/`docType_s:` 走 L1 透传）。每入口独立 `--help`；`GalenQ`/未知名回退主界面，`search <db>` 老路径零破坏。路由必须读 `Environment.GetCommandLineArgs()[0]`（不能用 `ProcessPath`——会解析回真实文件）。
+
+退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。`search all`：全库失败=2，合并后零结果=3，单库失败降级为警告。零结果细分 `error_type`（`NO_RESULTS`/`SUSPECT_SYNTAX`/`EMPTY_SCOPE`/`NETWORK_DEGRADED`，探针失败绝不报 SUSPECT_SYNTAX）；网络失败 `error_type=NETWORK_ERROR` + `retryable`，提示区分限速（429/503）与网关故障（502/504）。
 
 ## MCP 工具
 

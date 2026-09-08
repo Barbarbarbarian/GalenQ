@@ -21,6 +21,7 @@ internal static class HttpRetry
 
             var transient = response.StatusCode is HttpStatusCode.TooManyRequests
                 or HttpStatusCode.BadGateway
+                or HttpStatusCode.GatewayTimeout
                 or HttpStatusCode.ServiceUnavailable;
             if (!transient || attempt >= maxRetries)
                 throw new HttpRequestException(
