@@ -202,6 +202,117 @@ public class OpenAlexService : ILiteratureService
         var json = await _http.GetStringWithRetryAsync(url);
         var result = ParseSearchResponse(json, request, notice, isRecentMode, now, rewrittenQuery);
 
+        // Zero-result relax ladder (2026-10-11, P0-B): the default L1 path ANDs every token
+        // inside title_and_abstract — long natural queries over-constrain it and return 0,
+        // while OpenAlex full-text search handles them fine ('serum amyloid A cats kinetics
+        // half-life monitoring treatment response': 0 scoped, hits full-text). Before
+        // reporting zero: retry full-text, then degraded variants (protected terms kept).
+        // Strict mode skips the ladder entirely.
+        if (result.TotalCount == 0 && !request.DisableDegradation && !request.Semantic
+            && request.Offset == 0 && request.IncludeField is null)
+        {
+            var relaxedNote = "⚠️ RELAXED-QUERY RESULTS — your original title/abstract-scoped query returned 0 on OpenAlex; retried as full-text search (title+abstract+fulltext where indexed). These match anywhere in the work, not necessarily your topic's core.";
+
+            if (useFieldFilter)
+            {
+                var ftUrl = $"{BaseUrl}/works?" +
+                            $"search={Uri.EscapeDataString(cleanQuery)}" +
+                            $"&per_page={fetchCount}&select={SelectFields}";
+                if (filterClauses.Count > 0)
+                    ftUrl += "&filter=" + Uri.EscapeDataString(string.Join(",", filterClauses));
+                if (sortParam is not null)
+                    ftUrl += "&sort=" + Uri.EscapeDataString(sortParam);
+                var ftJson = await _http.GetStringWithRetryAsync(ftUrl);
+                var ftResult = ParseSearchResponse(ftJson, request, notice, isRecentMode, now,
+                    $"search:{cleanQuery}");
+                if (ftResult.TotalCount > 0)
+                {
+                    result = ftResult;
+                    notice = result.Notice is null ? relaxedNote : $"{result.Notice} {relaxedNote}";
+                    result = new SearchResult
+                    {
+                        TotalCount = result.TotalCount,
+                        Articles = result.Articles,
+                        Query = result.Query,
+                        Database = result.Database,
+                        Notice = notice,
+                        RewrittenQuery = result.RewrittenQuery,
+                    };
+                }
+            }
+
+            if (result.TotalCount == 0 && !QueryDegradation.IsComplex(request.Query))
+            {
+                foreach (var variant in QueryDegradation.Variants(request.Query))
+                {
+                    var (vClean, vYear) = ExtractYearFilter(variant.Query, now);
+                    var vClauses = new List<string>(filterClauses);
+                    if (!vClauses.Any(c => c.StartsWith("publication_year:", StringComparison.Ordinal)) &&
+                        vYear is not null)
+                        vClauses.Add($"publication_year:{vYear}");
+                    var vUrl = $"{BaseUrl}/works?" +
+                               $"search={Uri.EscapeDataString(vClean)}" +
+                               $"&per_page={fetchCount}&select={SelectFields}";
+                    if (vClauses.Count > 0)
+                        vUrl += "&filter=" + Uri.EscapeDataString(string.Join(",", vClauses));
+                    if (sortParam is not null)
+                        vUrl += "&sort=" + Uri.EscapeDataString(sortParam);
+                    var vJson = await _http.GetStringWithRetryAsync(vUrl);
+                    var vResult = ParseSearchResponse(vJson, request, notice, isRecentMode, now,
+                        $"search:{vClean}");
+                    if (vResult.TotalCount > 0)
+                    {
+                        var degradedNote = $"⚠️ DEGRADED-QUERY RESULTS — your original query returned 0 on OpenAlex; automatically relaxed ({variant.Reason}) → effective query: '{variant.Query}'. These answer a LOOSER question: verify scope before citing.";
+                        result = vResult;
+                        result = new SearchResult
+                        {
+                            TotalCount = result.TotalCount,
+                            Articles = result.Articles,
+                            Query = result.Query,
+                            Database = result.Database,
+                            Notice = result.Notice is null ? degradedNote : $"{result.Notice} {degradedNote}",
+                            RewrittenQuery = result.RewrittenQuery,
+                        };
+                        break;
+                    }
+                }
+            }
+
+            if (result.TotalCount == 0)
+            {
+                // The ladder ran and found nothing — flag for the NO_RESULTS_AFTER_REWRITE
+                // taxonomy (the rewrite chain must be explained, not hidden).
+                result = new SearchResult
+                {
+                    TotalCount = 0,
+                    Articles = [],
+                    Query = result.Query,
+                    Database = result.Database,
+                    Notice = result.Notice,
+                    RewrittenQuery = result.RewrittenQuery,
+                    DegradationExhausted = true,
+                };
+            }
+        }
+
+        // Year-token hard filter warning (P2-E): silently narrowing "2025" to
+        // publication_year:2025 hides most of the literature when the user meant "recent".
+        if (yearFilter is not null && !isRecentMode)
+        {
+            var yearNote = $"⚠️ year token(s) '{yearFilter}' became a HARD publication-year filter — only those years are returned. If you meant 'recent' rather than that exact year, drop the year token and use --sort pub_date or --sort cited_recent.";
+            result = new SearchResult
+            {
+                TotalCount = result.TotalCount,
+                Articles = result.Articles,
+                Query = result.Query,
+                Database = result.Database,
+                Notice = result.Notice is null ? yearNote : $"{result.Notice} {yearNote}",
+                RewrittenQuery = result.RewrittenQuery,
+                DegradationExhausted = result.DegradationExhausted,
+                FieldDistribution = result.FieldDistribution,
+            };
+        }
+
         // Duplicate collapse: the same work often carries two records (arXiv preprint + published
         // version, or an unmerged venue copy) that both eat result slots. Runs FIRST so the
         // collapsed set flows through exclusion, rerank and distribution.
@@ -295,6 +406,7 @@ public class OpenAlexService : ILiteratureService
             Database = result.Database,
             Notice = result.Notice,
             RewrittenQuery = result.RewrittenQuery,
+            DegradationExhausted = result.DegradationExhausted,
             FieldDistribution = ComputeFieldDistribution(result.Articles),
         };
     }

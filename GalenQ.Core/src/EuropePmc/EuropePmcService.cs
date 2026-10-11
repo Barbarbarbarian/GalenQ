@@ -39,8 +39,9 @@ public class EuropePmcService : ILiteratureService
         }
 
         // L2 degradation ladder: same rationale as PubMed — a plain keyword chain that returns
-        // zero usually has one over-constraining token, not a missing topic.
-        var variants = QueryDegradation.Variants(request.Query);
+        // zero usually has one over-constraining token, not a missing topic. Strict mode
+        // (--strict) opts out: the original query is the question, a zero is the answer.
+        var variants = request.DisableDegradation ? [] : QueryDegradation.Variants(request.Query);
         var attempts = new List<(string Raw, string? Reason)> { (request.Query, null) };
         attempts.AddRange(variants.Select(v => (v.Query, (string?)v.Reason)));
 
@@ -84,8 +85,10 @@ public class EuropePmcService : ILiteratureService
 
             if (reason is not null && result.TotalCount > 0)
             {
-                // The agent must know which query form produced the evidence.
-                var diag = $"Original query returned 0 on Europe PMC; degraded automatically ({reason}) — effective query: '{raw}'. Long keyword chains are strict ANDs; fewer, more specific terms are more precise.";
+                // The agent must know which query form produced the evidence — degraded hits
+                // answer a LOOSER question than the one asked, so they are visually fenced
+                // off from a clean first-try success.
+                var diag = $"⚠️ DEGRADED-QUERY RESULTS — your original query returned 0 on Europe PMC; automatically relaxed ({reason}) → effective query: '{raw}'. These answer a LOOSER question: verify scope (species, population) before citing. Fewer, more specific terms usually beat a long chain.";
                 result = new SearchResult
                 {
                     TotalCount = result.TotalCount,

@@ -26,4 +26,9 @@ public class SearchRequest
 
     /// <summary>Field display names to exclude client-side (openalex only). Normalized exact match.</summary>
     public IReadOnlyList<string> ExcludeFields { get; init; } = [];
+
+    /// <summary>Strict mode (--strict): never auto-relax a zero-result query. A zero stays a
+    /// zero with improvement suggestions — no degradation ladder, no full-text retry. The
+    /// user said exactly what they want; "results about something else" is worse than none.</summary>
+    public bool DisableDegradation { get; init; }
 }

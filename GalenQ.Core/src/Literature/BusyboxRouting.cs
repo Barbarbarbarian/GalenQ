@@ -18,11 +18,13 @@ public static class BusyboxRouting
     private static readonly HashSet<string> EntrySet = new(EntryDatabases, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>argv[0] → database entry name, or null for GalenQ/unknown names (fall back
-    /// to the main interface). Tolerates full paths, mixed case, and a missing extension.</summary>
+    /// to the main interface). Tolerates full paths, mixed case, and a missing extension.
+    /// Path separators are normalized for BOTH platforms — on Unix, Windows-style
+    /// "C:\tools\pubmed.exe" must still resolve (and vice versa).</summary>
     public static string? Resolve(string arg0)
     {
         if (string.IsNullOrWhiteSpace(arg0)) return null;
-        var name = Path.GetFileNameWithoutExtension(arg0);
+        var name = Path.GetFileNameWithoutExtension(arg0.Replace('\\', '/'));
         return EntrySet.Contains(name) ? name.ToLowerInvariant() : null;
     }
 

@@ -433,7 +433,7 @@ public class EuropePmcServiceTests
 
         Assert.Equal(1, result.TotalCount);
         Assert.NotNull(result.Notice);
-        Assert.Contains("degraded automatically", result.Notice);
+        Assert.Contains("automatically relaxed", result.Notice);
         Assert.Contains("effective query: 'semaglutide food craving reward'", result.Notice);
         Assert.Contains("TITLE_ABS:semaglutide", result.RewrittenQuery);
         Assert.False(result.DegradationExhausted);

@@ -1,4 +1,5 @@
 using System.Net;
+using GalenQ.Core.Literature;
 using GalenQ.Core.OpenAlex;
 
 namespace GalenQ.Tests.Literature;
@@ -150,4 +151,139 @@ public class OpenAlexRelatedTests
         Assert.Equal(["Alice Smith", "Bob Jones"], related.Authors);
         Assert.Equal("openalex", related.Database);
     }
+}
+
+// --- 2026-10-11 (P0-B): zero-result relax ladder — scoped zero → full-text retry → variants ---
+// Extracted into a dedicated section because the ladder changed SearchAsync's zero-result
+// behavior: instead of reporting zero immediately, OpenAlex retries full-text, then degraded
+// variants (protected terms kept), before giving up with DegradationExhausted.
+public class OpenAlexRelaxLadderTests
+{
+    private static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+    };
+
+    private class SequenceHandler(params HttpResponseMessage[] responses) : HttpMessageHandler
+    {
+        private readonly HttpResponseMessage[] _responses = responses;
+        private int _index;
+        public List<string> Urls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Urls.Add(request.RequestUri?.AbsoluteUri ?? "");
+            var response = _responses[Math.Min(_index, _responses.Length - 1)];
+            _index++;
+            return Task.FromResult(response);
+        }
+    }
+
+    private const string Zero = """{ "meta": { "count": 0 }, "results": [] }""";
+
+    private static string HitJson(string title) => $$"""
+    {
+      "meta": { "count": 1 },
+      "results": [{ "id": "https://openalex.org/W1", "title": "{{title}}", "cited_by_count": 5, "authorships": [] }]
+    }
+    """;
+
+    [Fact]
+    public async Task SearchAsync_ScopedZero_RetriesFullText_AndLabelsTheRelaxation()
+    {
+        // The live P0-B repro: 'serum amyloid A cats kinetics half-life monitoring treatment
+        // response' — 0 scoped (title_and_abstract AND-chain), hits as full-text.
+        var handler = new SequenceHandler(Ok(Zero), Ok(HitJson("Serum amyloid A in cats: kinetics and monitoring")));
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "serum amyloid A cats kinetics half-life monitoring treatment response",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(2, handler.Urls.Count);                       // scoped, then full-text
+        Assert.Contains("title_and_abstract.search", handler.Urls[0]);
+        Assert.Contains("search=", handler.Urls[1]);
+        Assert.DoesNotContain("filter=title_and_abstract", handler.Urls[1]);
+        Assert.NotNull(result.Notice);
+        Assert.Contains("RELAXED-QUERY RESULTS", result.Notice);   // the fence is never silent
+        Assert.StartsWith("search:", result.RewrittenQuery);
+        Assert.False(result.DegradationExhausted);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AllRungsZero_MarksDegradationExhausted()
+    {
+        // 1 scoped + 1 full-text + variants (denoise + reductions) — every rung zero. A fresh
+        // response per request: reusing one HttpResponseMessage disposes its content twice.
+        var urls = new List<string>();
+        using var handler = new DelegatingHandlerStub(_ => { urls.Add(""); return Task.FromResult(Ok(Zero)); });
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "serum amyloid A cats kinetics half-life monitoring treatment response",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.True(result.DegradationExhausted);
+        Assert.True(urls.Count >= 3);   // scoped + full-text + at least one variant
+    }
+
+    [Fact]
+    public async Task SearchAsync_StrictMode_NeverRelaxes()
+    {
+        var handler = new SequenceHandler(Ok(Zero));
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "serum amyloid A cats kinetics half-life monitoring treatment response",
+            MaxResults = 5,
+            Fields = FieldScope.TitleAbstract,
+            DisableDegradation = true,
+        });
+
+        Assert.Equal(0, result.TotalCount);
+        Assert.Single(handler.Urls);             // exactly one request: the original form
+        Assert.False(result.DegradationExhausted);
+    }
+
+    [Fact]
+    public async Task SearchAsync_YearToken_WarnsAboutHardFilter()
+    {
+        var handler = new SequenceHandler(Ok(HitJson("A 2025 paper")));
+        using var http = new HttpClient(handler);
+        var service = new OpenAlexService(http);
+
+        var result = await service.SearchAsync(new()
+        {
+            Database = "openalex",
+            Query = "crispr base editing 2025",
+            MaxResults = 5,
+            Fields = FieldScope.All,
+        });
+
+        Assert.NotNull(result.Notice);
+        Assert.Contains("HARD publication-year filter", result.Notice);
+        Assert.Contains("2025", result.Notice);
+    }
+}
+
+
+internal sealed class DelegatingHandlerStub(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        handler(request);
 }

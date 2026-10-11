@@ -82,4 +82,88 @@ public class QueryDegradationTests
         Assert.Equal("semaglutide obesity", query);
         Assert.Single(variants);
     }
+
+    // --- 2026-10-11 (P0-A): species/taxonomy terms are never dropped ---
+
+    [Fact]
+    public void Variants_FelineQuery_NeverDropsTheSpeciesTerm()
+    {
+        // The live regression: 'feline stress leukogram neutrophilia lymphopenia' degraded by
+        // dropping 'stress' then 'feline' — returning swine PCV2 and zebrafish leukograms as
+        // if they answered a feline question. 'feline' must survive every variant.
+        var variants = QueryDegradation.Variants("feline stress leukogram neutrophilia lymphopenia");
+
+        Assert.NotEmpty(variants);
+        Assert.All(variants, v => Assert.Contains("feline", v.Query.Split(' ')));
+        // And the reduction must still relax SOMETHING (stress is fair game).
+        Assert.Contains(variants, v => !v.Query.Contains("stress"));
+    }
+
+    [Fact]
+    public void Variants_CatsQuery_NeverDropsTheSpeciesTerm()
+    {
+        // 'cats' is 4 chars — the shortest-token rule made it the first casualty. Protected.
+        var variants = QueryDegradation.Variants("cats dehydration clinical signs percentage body weight water loss");
+        Assert.NotEmpty(variants);
+        Assert.All(variants, v => Assert.Contains("cats", v.Query.Split(' ')));
+
+        var kittens = QueryDegradation.Variants("kittens hematology reference intervals age");
+        Assert.NotEmpty(kittens);
+        Assert.All(kittens, v => Assert.Contains("kittens", v.Query.Split(' ')));
+    }
+
+    [Fact]
+    public void Variants_OnlyProtectedTermsLeft_StopsRelaxing()
+    {
+        // Every remaining token is protected → no further relaxation is legal; the ladder
+        // stops instead of silently re-scoping the query across species.
+        var variants = QueryDegradation.Variants("feline FPV canine");
+        // All three tokens protected: no reduction variant can exist beyond denoise (none).
+        Assert.Empty(variants);
+    }
+
+    [Theory]
+    [InlineData("feline")]
+    [InlineData("cats")]
+    [InlineData("kittens")]
+    [InlineData("canine")]
+    [InlineData("murine")]
+    [InlineData("zebrafish")]
+    [InlineData("humans")]
+    [InlineData("FPV")]
+    [InlineData("FeLV")]
+    [InlineData("HCM")]
+    [InlineData("BRCA1")]
+    [InlineData("SAA")]
+    [InlineData("Felis")]
+    [InlineData("Canis")]
+    [InlineData("Plasmodium")]
+    public void IsProtected_SpeciesAbbreviationsAndGeneri_AreProtected(string token)
+    {
+        Assert.True(QueryDegradation.IsProtected(token));
+    }
+
+    [Theory]
+    [InlineData("stress")]
+    [InlineData("leukogram")]
+    [InlineData("kinetics")]
+    [InlineData("management")]
+    [InlineData("2023")]
+    public void IsProtected_OrdinaryContentTokens_AreNotProtected(string token)
+    {
+        Assert.False(QueryDegradation.IsProtected(token));
+    }
+
+    [Fact]
+    public void KeyTerms_StripsStopwordsAndFiller_KeepsSpeciesAndEntities()
+    {
+        // The relevance self-check's entity list: content terms only, species kept.
+        var terms = QueryDegradation.KeyTerms("feline panleukopenia virus human infection cases");
+
+        Assert.Contains("feline", terms);
+        Assert.Contains("panleukopenia", terms);
+        Assert.Contains("virus", terms);
+        Assert.Contains("human", terms);
+        Assert.DoesNotContain(terms, t => t is "cases" or "infection"); // generic filler
+    }
 }

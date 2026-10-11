@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GalenQ.Core.Literature;
+using GalenQ.Core.Transformation;
 using GalenQ.Core.PubMed;
 using GalenQ.Core.EuropePmc;
 using GalenQ.Core.ClinicalTrials;
@@ -67,6 +68,9 @@ var jsonOpt = new Option<bool>("--json") { Description = "Output structured JSON
 var explainOpt = new Option<bool>("--explain") { Description = "Print the L1 query rewrite (original vs sent) to stderr before results." };
 var verboseOpt = new Option<bool>("--verbose") { Description = "Print full exception details on errors (default is a one-line message)." };
 var maxAbstractCharsOpt = new Option<int?>("--max-abstract-chars") { Description = "Truncate abstracts to N characters (append '... [truncated]'). Default: full abstract." };
+var strictOpt = new Option<bool>("--strict") { Description = "Never auto-relax the query. Zero results stay zero (no degradation ladder, no full-text retry) — the query you wrote is the question. Pair with the zero-result diagnostics to decide the next move yourself." };
+var simplifyOpt = new Option<bool>("--simplify") { Description = "Pre-simplify the query before searching: strip stop-words/prepositions and keep the discriminating terms (species/disease/gene words are always kept). Prints original → simplified. Good for long natural-language queries." };
+var minRelevanceOpt = new Option<int?>("--min-relevance") { Description = "Post-filter: keep only results whose title mentions at least N of the query's key terms (default: no filtering). With N results dropped, a warning explains what was filtered and why. 1 is a useful loose floor." };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
@@ -84,6 +88,9 @@ searchCmd.Options.Add(jsonOpt);
 searchCmd.Options.Add(explainOpt);
 searchCmd.Options.Add(verboseOpt);
 searchCmd.Options.Add(maxAbstractCharsOpt);
+searchCmd.Options.Add(strictOpt);
+searchCmd.Options.Add(simplifyOpt);
+searchCmd.Options.Add(minRelevanceOpt);
 
 // Semantic exit codes: 0=success 1=syntax/usage 2=network/rate-limit 3=no results.
 const int ExitOk = 0;
@@ -107,8 +114,32 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var explain = parseResult.GetValue(explainOpt);
     var verbose = parseResult.GetValue(verboseOpt);
     var maxAbstractChars = parseResult.GetValue(maxAbstractCharsOpt);
+    var strict = parseResult.GetValue(strictOpt);
+    var simplify = parseResult.GetValue(simplifyOpt);
+    var minRelevance = parseResult.GetValue(minRelevanceOpt);
 
     var warnings = new List<string>();
+
+    if (minRelevance is < 1)
+    {
+        Console.Error.WriteLine($"Invalid --min-relevance {minRelevance}: must be >= 1 (number of key terms a title must mention).");
+        PrintJsonError(json, $"Invalid --min-relevance {minRelevance}: must be >= 1.", ExitUsage);
+        return ExitUsage;
+    }
+
+    // Explicit simplification (--simplify): long natural-language chains are strict ANDs after
+    // L1 scoping — pre-stripping stop-words/prepositions usually outperforms them. Protected
+    // terms (species/disease/gene) always survive. The rewrite is PRINTED, never silent.
+    var originalQuery = query;
+    if (simplify && !QueryDegradation.IsComplex(query))
+    {
+        var keyTerms = QueryDegradation.KeyTerms(query);
+        if (keyTerms.Count > 0 && string.Join(" ", keyTerms) != query)
+        {
+            query = string.Join(" ", keyTerms);
+            warnings.Add($"--simplify: '{originalQuery}' → '{query}' (kept {keyTerms.Count} key term(s); species/disease/gene words preserved).");
+        }
+    }
 
     FieldScope? fields = fieldsRaw?.ToLowerInvariant() switch
     {
@@ -227,6 +258,9 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
 
     foreach (var w in warnings)
         Console.Error.WriteLine($"Warning: {w}");
+    // Post-search additions (service notices, relevance checks, size hints) print once the
+    // search returns — everything from this index on is unprinted in text mode so far.
+    var printedWarnings = warnings.Count;
 
     SearchResult result;
     try
@@ -243,6 +277,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             ExcludedJournals = excludedJournals,
             IncludeField = includeField,
             ExcludeFields = excludeFields,
+            DisableDegradation = strict,
         });
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -284,7 +319,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         var (errorType, scopeNote) = await ClassifyNoResultsAsync(db, query, result.DegradationExhausted);
         var scopeHint = scopeNote is null ? "" : $" — {scopeNote}";
         var suggestions = FailureHints.FallbackDatabases(db).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
-        if (errorType == "EMPTY_SCOPE")
+        if (errorType == "COVERAGE_LIMITED")
             suggestions.Insert(0, $"galenq search openalex \"{query}\"");
         suggestions = suggestions.Distinct().ToList();
         var suggestion = suggestions.FirstOrDefault();
@@ -315,6 +350,71 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return ExitNoResults;
     }
 
+    // Relevance self-check (P1-D): "results returned" can still mean "nothing on-topic" —
+    // the feline-question-answered-by-swine-studies failure mode. Count how many returned
+    // titles mention the query's key terms; warn on a low hit rate, optionally filter.
+    var relevanceTerms = QueryDegradation.KeyTerms(originalQuery);
+    if (relevanceTerms.Count > 0 && result.Articles.Count > 0)
+    {
+        var hits = result.Articles
+            .Select(a => relevanceTerms.Count(t => MatchesKeyTerm(a, t)))
+            .ToList();
+        var hitArticles = hits.Count(h => h > 0);
+        var rate = (double)hitArticles / result.Articles.Count;
+        if (rate < 0.2)
+        {
+            var shown = string.Join(", ", relevanceTerms.Take(4));
+            warnings.Add($"⚠️ Low relevance: only {hitArticles}/{result.Articles.Count} results mention your key terms ({shown}). Likely causes: ① the topic is thinly covered in {db} ② the query is too specific or uses non-standard wording ③ a degraded/relaxed query answered a looser question (see notes above). Next: --explain to see the rewrite, try a controlled-vocabulary term (pubmed --mesh), or switch database.");
+        }
+        if (minRelevance is not null)
+        {
+            var filtered = result.Articles
+                .Where(a => relevanceTerms.Count(t => MatchesKeyTerm(a, t)) >= minRelevance.Value)
+                .ToList();
+            var droppedByFilter = result.Articles.Count - filtered.Count;
+            if (droppedByFilter > 0)
+                warnings.Add($"--min-relevance {minRelevance}: dropped {droppedByFilter} result(s) whose titles mentioned fewer than {minRelevance} key term(s).");
+            result = new SearchResult
+            {
+                TotalCount = result.TotalCount,
+                Articles = filtered,
+                Query = result.Query,
+                Database = result.Database,
+                Notice = result.Notice,
+                RewrittenQuery = result.RewrittenQuery,
+                DegradationExhausted = result.DegradationExhausted,
+                FieldDistribution = result.FieldDistribution,
+            };
+            if (filtered.Count == 0)
+            {
+                warnings.Add("All results were filtered out by --min-relevance — nothing on-topic survived.");
+                if (json)
+                {
+                    Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
+                    {
+                        Db = db, Query = query, RewrittenQuery = result.RewrittenQuery,
+                        Total = 0, Results = [], Warnings = warnings,
+                        ErrorType = "NO_RESULTS",
+                    }, CliJsonContext.Default.JsonSearchOutput));
+                }
+                else
+                {
+                    foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+                }
+                return ExitNoResults;
+            }
+        }
+    }
+
+    // Output-size hint (P2-F): --max N bounds the entry count, not the bytes — long
+    // abstracts can blow past tool-harness output limits and get silently truncated.
+    if (!brief)
+    {
+        var abstractChars = result.Articles.Sum(a => a.Abstract?.Length ?? 0);
+        if (abstractChars > 12_000)
+            warnings.Add($"Output is large (≈{abstractChars / 1000} KB of abstracts for {result.Articles.Count} entries) — harness output limits may truncate it. Use --no-abstract (metadata only) or --max-abstract-chars 800 to keep it bounded.");
+    }
+
     if (json)
     {
         Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
@@ -330,10 +430,10 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
         return ExitOk;
     }
 
-    if (result.Notice is not null)
-        Console.Error.WriteLine($"Note: {result.Notice}");
-    if (!string.IsNullOrEmpty(sort) && sort.Equals("pub_date", StringComparison.OrdinalIgnoreCase))
-        Console.Error.WriteLine("Note: sorted by date — recent papers are not necessarily high-impact. Skim journal names and (if openalex) citation counts.");
+    // Post-search warnings (service notices, degraded/relaxed-query fences, relevance
+    // checks, size hints) — text mode gets them here, once, before the results.
+    for (var i = printedWarnings; i < warnings.Count; i++)
+        Console.Error.WriteLine($"Warning: {warnings[i]}");
 
     Console.WriteLine($"Found {result.TotalCount} results (showing {result.Articles.Count})");
     // Cross-discipline signal: one line describing which disciplines answered. A bio query
@@ -1054,12 +1154,16 @@ static async Task<int> MergedSearchAsync(
 
     if (result.Articles.Count == 0)
     {
-        // All fan-out databases succeeded but nothing merged: with 4+ keyword tokens the query
-        // itself is the suspect; a short clean query genuinely has no coverage anywhere tried.
-        var tokens = query.Split((char[]?)null!, StringSplitOptions.RemoveEmptyEntries);
-        var errorType = tokens.Length >= 4 ? "SUSPECT_SYNTAX" : "NO_RESULTS";
+        // All fan-out databases succeeded but nothing merged. With 6 literature databases
+        // already tried, coverage is as wide as it gets — zero everywhere is either a genuinely
+        // nonexistent topic or non-standard wording, NOT "suspect syntax" (the retired
+        // token-count heuristic branded long natural queries broken).
+        var errorType = ZeroResultClassification.Classify(
+            ProbeOutcome.NotAttempted, ProbeOutcome.NotAttempted, rewriteAttempted: false, query);
         var suggestions = databases.Take(2).Select(alt => $"galenq search {alt} \"{query}\"").ToList();
-        warnings.Add($"No results found. [error_type={errorType}]");
+        warnings.Add($"No results found. [error_type={errorType}]" +
+            (errorType == "SUSPECT_SYNTAX" ? $" — {ZeroResultClassification.SyntaxDefect(query)}" :
+             errorType == "NO_RESULTS" ? " — nothing matched in any of the fanned-out databases; the topic may not exist or the wording is non-standard. Try fewer/more-standard terms or a controlled-vocabulary term (pubmed --mesh)." : ""));
         if (json)
         {
             Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
@@ -1083,6 +1187,19 @@ static async Task<int> MergedSearchAsync(
         return ExitNoResults;
     }
 
+
+    // Relevance self-check for the merged set — same rationale as the single-database path:
+    // a database "answering" with any-word full-text hits is not the topic being found.
+    var mergedTerms = QueryDegradation.KeyTerms(query);
+    if (mergedTerms.Count > 0 && result.Articles.Count > 0)
+    {
+        var hitArticles = result.Articles.Count(m => mergedTerms.Any(t => MatchesKeyTerm(m.Article, t)));
+        if ((double)hitArticles / result.Articles.Count < 0.2)
+        {
+            var shown = string.Join(", ", mergedTerms.Take(4));
+            warnings.Add($"⚠️ Low relevance: only {hitArticles}/{result.Articles.Count} merged results mention your key terms ({shown}) — some database(s) likely answered with any-word matches. Treat these as leads, not findings; consider narrower databases or more standard terminology.");
+        }
+    }
     if (json)
     {
         Console.WriteLine(JsonSerializer.Serialize(new JsonSearchOutput
@@ -1191,54 +1308,66 @@ static string? TruncateAbstract(string? text, int? maxChars)
 // Cross-database fallback suggestions moved to Core (FailureHints.FallbackDatabases) so the
 // gateway/throttle hint split is unit-tested there.
 
-// Structured zero-result classification for agents (R-2):
-//   EMPTY_SCOPE      — a wide-coverage probe (openalex, fallback europepmc) proved the topic
-//                      exists elsewhere; this database just doesn't cover it.
-//   NETWORK_DEGRADED — the probe itself died on the network: the classification is
-//                      unreliable and must NOT be read as "query is broken". Retry first.
-//   SUSPECT_SYNTAX   — probe answered "nothing anywhere" AND the degradation ladder
-//                      (denoise → token reduction) found nothing: the query is the suspect.
-//   NO_RESULTS       — a short, well-formed query that genuinely matches nothing here.
+// Structured zero-result classification for agents (2026-10-11 semantics):
+//   COVERAGE_LIMITED        — a relevance-VERIFIED probe proved the topic exists elsewhere
+//                            (sampled probe hits actually mention the query's key terms);
+//                            this database just doesn't cover it. Switch suggestions are
+//                            reliability-labeled.
+//   NETWORK_DEGRADED        — the probe itself died on the network: the classification is
+//                            unreliable and must NOT be read as "query is broken". Retry first.
+//   SUSPECT_SYNTAX          — a DETECTABLE delimiter defect (unbalanced quotes/brackets/
+//                            parens). Long-but-natural queries are NOT syntax errors.
+//   NO_RESULTS_AFTER_REWRITE— the degradation ladder ran (denoise → token reduction →
+//                            full-text retry) and still found nothing; the rewrite chain
+//                            is explained in the warnings.
+//   NO_RESULTS              — well-formed query, genuinely nothing here.
 static async Task<(string ErrorType, string? Note)> ClassifyNoResultsAsync(string db, string query, bool degradationExhausted)
 {
     var primary = ProbeOutcome.NotAttempted;
     var fallback = ProbeOutcome.NotAttempted;
     var probeDb = "openalex";
     var probeCount = 0;
+    var probeRelevant = 0;
 
     if (!db.Equals("openalex", StringComparison.OrdinalIgnoreCase))
     {
-        (primary, probeCount) = await ProbeTopicAsync("openalex", query);
+        (primary, probeCount, probeRelevant) = await ProbeTopicAsync("openalex", query);
         if (primary == ProbeOutcome.Failed &&
             !db.Equals("europepmc", StringComparison.OrdinalIgnoreCase))
         {
             // Fallback probe: europepmc can only CONFIRM coverage (it's biomed-limited too —
             // a Miss there proves nothing about, say, humanities topics), never refute it.
-            var (outcome, count) = await ProbeTopicAsync("europepmc", query);
+            var (outcome, count, relevant) = await ProbeTopicAsync("europepmc", query);
             fallback = outcome;
             if (fallback == ProbeOutcome.Hit)
             {
                 probeDb = "europepmc";
                 probeCount = count;
+                probeRelevant = relevant;
             }
         }
     }
 
-    var tokens = query.Split((char[]?)null!, StringSplitOptions.RemoveEmptyEntries);
-    var errorType = ZeroResultClassification.Classify(primary, fallback, degradationExhausted, tokens.Length);
+    var errorType = ZeroResultClassification.Classify(primary, fallback, degradationExhausted, query);
 
     var note = errorType switch
     {
-        "EMPTY_SCOPE" => $"the topic exists ({probeDb} finds {probeCount:N0} works) but is outside {db}'s scope — switch database",
+        "COVERAGE_LIMITED" => $"the topic exists ({probeDb}: {probeRelevant} of the {Math.Min(probeCount, 5):N0} sampled probe hits mention your key terms) but is outside {db}'s scope — switch database. Reliability: verified by relevance sampling, not raw word counts. For niche veterinary/clinical topics, general databases cover thinly — also consider controlled vocabulary (pubmed --mesh) or a review article as an entry point.",
         "NETWORK_DEGRADED" => "classification unreliable — the cross-database scope probe failed (network); the zero-result cause is unknown. Retry before concluding the query is broken",
+        "SUSPECT_SYNTAX" => ZeroResultClassification.SyntaxDefect(query),
+        "NO_RESULTS_AFTER_REWRITE" => "the query was automatically relaxed (see the rewrite chain in the notices/warnings) and STILL found nothing — either the topic doesn't exist or the wording is non-standard. Try fewer/more-standard terms, a controlled-vocabulary term (pubmed --mesh), or --strict to test the exact original",
         _ => null,
     };
     return (errorType, note);
 }
 
-// One cheap search (max 1) against a wide-coverage database to ask "does this topic exist
-// anywhere?". Network failures surface as Failed — they must never masquerade as Missed.
-static async Task<(ProbeOutcome Outcome, int Count)> ProbeTopicAsync(string probeDb, string query)
+// One cheap search against a wide-coverage database to ask "does this topic exist anywhere?"
+// — with RELEVANCE VERIFICATION (2026-10-11, P1-C): a raw hit count proves nothing
+// ('cats dehydration clinical signs' matched 7,494 openalex works via any-word full text,
+// none on-topic). We sample 5 hits and require at least one title to mention a query key
+// term before calling the topic "existent". Network failures surface as Failed — they must
+// never masquerade as Missed.
+static async Task<(ProbeOutcome Outcome, int Count, int Relevant)> ProbeTopicAsync(string probeDb, string query)
 {
     try
     {
@@ -1248,15 +1377,56 @@ static async Task<(ProbeOutcome Outcome, int Count)> ProbeTopicAsync(string prob
         {
             Database = probeDb,
             Query = query,
-            MaxResults = 1,
+            MaxResults = 5,
             Fields = FieldScope.All,
+            DisableDegradation = true, // the probe answers "does THIS topic exist", not a relaxation of it
         });
-        return r.TotalCount > 0 ? (ProbeOutcome.Hit, r.TotalCount) : (ProbeOutcome.Missed, 0);
+        if (r.TotalCount == 0)
+            return (ProbeOutcome.Missed, 0, 0);
+
+        var keyTerms = QueryDegradation.KeyTerms(query);
+        var relevant = r.Articles.Count(a =>
+            keyTerms.Any(t => MatchesKeyTerm(a, t)));
+        return relevant > 0
+            ? (ProbeOutcome.Hit, r.TotalCount, relevant)
+            : (ProbeOutcome.Missed, r.TotalCount, 0);
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
-        return (ProbeOutcome.Failed, 0);
+        return (ProbeOutcome.Failed, 0, 0);
     }
+}
+
+// A key term hits when it appears (word-boundary) in the title OR the abstract — titles
+// alone under-count: the terms live in abstracts more often than not.
+static bool MatchesKeyTerm(Article a, string t) =>
+    ContainsTerm(a.Title, t) || ContainsTerm(a.Abstract, t);
+
+// Word-boundary containment for relevance checks: 'virus' must NOT count as a hit inside
+// 'herpesvirus' (substring matching inflated relevance — the feline-question-answered-by-
+// herpesvirus case). Exact word match with simple singular/plural tolerance.
+static bool ContainsTerm(string? text, string term)
+{
+    if (text is null) return false;
+    var start = 0;
+    while (start < text.Length)
+    {
+        var wordStart = start;
+        while (wordStart < text.Length && !char.IsLetterOrDigit(text[wordStart])) wordStart++;
+        var wordEnd = wordStart;
+        while (wordEnd < text.Length && char.IsLetterOrDigit(text[wordEnd])) wordEnd++;
+        if (wordEnd > wordStart)
+        {
+            var word = text[wordStart..wordEnd];
+            if (word.Equals(term, StringComparison.OrdinalIgnoreCase)) return true;
+            // plural/possessive tolerance: 'cats' ~ 'cat', 'cats'' ~ 'cat'
+            if (word.Length == term.Length + 1
+                && (word.EndsWith('s') || word.EndsWith('S'))
+                && word[..^1].Equals(term, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        start = wordEnd + 1;
+    }
+    return false;
 }
 
 // Journal names can contain commas ("Hematology (Amsterdam, Netherlands)") — prefer semicolons

@@ -61,8 +61,11 @@ public class PubMedService : ILiteratureService
         }
 
         // L2 degradation ladder: original → denoised → token-reduced (first page only — a
-        // relaxed query would silently shift pagination). Plain keyword chains only.
-        var variants = request.Offset == 0 ? QueryDegradation.Variants(request.Query) : [];
+        // relaxed query would silently shift pagination). Plain keyword chains only. Strict
+        // mode (--strict) opts out: the original query is the question, a zero is the answer.
+        var variants = request.Offset == 0 && !request.DisableDegradation
+            ? QueryDegradation.Variants(request.Query)
+            : [];
         var attempts = new List<(string Raw, string? Reason)> { (request.Query, null) };
         attempts.AddRange(variants.Select(v => (v.Query, (string?)v.Reason)));
 
@@ -117,8 +120,10 @@ public class PubMedService : ILiteratureService
 
         if (degradationReason is not null)
         {
-            // The agent must know which query form produced the evidence.
-            var diag = $"Original query returned 0 on PubMed; degraded automatically ({degradationReason}) — effective query: '{effectiveRaw}'. Long keyword chains are strict ANDs; fewer, more specific terms are more precise.";
+            // The agent must know which query form produced the evidence — degraded hits
+            // answer a LOOSER question than the one asked, so they are visually fenced
+            // off from a clean first-try success.
+            var diag = $"⚠️ DEGRADED-QUERY RESULTS — your original query returned 0 on PubMed; automatically relaxed ({degradationReason}) → effective query: '{effectiveRaw}'. These answer a LOOSER question: verify scope (species, population) before citing. Fewer, more specific terms usually beat a long chain; for species-scoped topics try the genus or a MeSH term (pubmed --mesh \"Cats\").";
             notice = notice is null ? diag : $"{notice} {diag}";
         }
 

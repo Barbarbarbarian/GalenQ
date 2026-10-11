@@ -70,18 +70,65 @@ bin/GalenQ search pubmed "(asthma OR wheezing) AND children NOT infant"
 | 不确定该用哪个库 | search all | — |
 | 没有结果时 | 换另一个数据库重试 | 简化关键词再试（工具会自动降级并提示） |
 
+### 推荐查询形态（实测命中率最高）
+
+**≤ 6 个词、无介词、分类学词 + 主题词的组合**是命中甜点（实测）：
+
+```bash
+bin/GalenQ search pubmed 'kittens iron deficiency anemia' --max 6            # ✅ 精准
+bin/GalenQ search pubmed 'Malassezia otitis cats prevalence treatment' --max 6  # ✅ 精准
+bin/GalenQ search openalex 'serum amyloid A cats' --max 10                    # ✅ 393 条
+```
+
+反例——长自然语言链（含介词 of/for/with、≥8 词）在题摘 AND 语义下几乎必零：
+
+```bash
+bin/GalenQ search openalex 'serum amyloid A cats kinetics half-life monitoring treatment response'  # ❌
+# 改用 --simplify 让工具先抽关键实体：
+bin/GalenQ search openalex 'serum amyloid A cats kinetics half-life monitoring treatment response' --simplify
+```
+
+**分类学词是限定词，不是噪声**：feline/canine/murine/拉丁属名（Felis, Canis）、病原缩写（FPV, FeLV, FIV）、基因名（BRCA1）在自动降级中永不被丢弃。
+
 ### 已知怪癖与降级策略
 
-工具内置了一层"零结果自动降级"：**长关键词链在 pubmed/europepmc 上是严格 AND**——任一词不在题摘里就全灭（剂量数字 `2.4`、单位 `mg`、年份、口语填充词最常见）。零结果时工具会自动 ①去掉噪声 token（数字/单位/停用词/年份）→ ②逐词递减重试，命中后在 Notice/`--json` 的 `rewritten_query` 标注**实际生效的查询形态**。手写的布尔/引号/字段限定查询不做自动降级（尊重你的意图）。
+**零结果自动降级（所有改写可见，绝不静默）**：长关键词链是严格 AND——零结果时工具自动 ①去噪声 token（数字/单位/停用词/年份）→ ②逐词递减重试（**分类学词/缩写/基因名受保护，永不丢弃**）→ ③openalex 额外先试全文检索。命中后以 `⚠️ DEGRADED-QUERY RESULTS` / `⚠️ RELAXED-QUERY RESULTS` 显著标注，`--json` 的 `rewritten_query` 给出实际生效形态——**降级结果回答的是更宽的问题，引用前核对物种/人群范围**。`--strict` 禁用一切自动改写（零结果就是零结果）。
+
+**结果相关性自检**：返回结果中提及查询关键实体的比例过低（<20%）时，工具发出 `⚠️ Low relevance` 警告并给出修正建议；`--min-relevance N` 只保留标题命中 ≥N 个关键实体的结果。
+
+**年份 token 陷阱**：查询里的 `2025` 会变成硬年份过滤（仅 2025 年），工具会发 ⚠️ 提示。想要"最近的"用 `--sort pub_date` 或 `--sort cited_recent`，别写年份。
 
 其余怪癖清单：
 
 - **PubMed 短语索引**：带引号的短语只匹配 PubMed 短语索引里存在的短语——逐字复制的论文标题也可能漏。去掉引号让词自动 AND 更稳。
 - **OpenAlex 裸 `OR` 膨胀**：顶层不括号的 OR 会让结果数膨胀到最大分支的量级（数十万）。工具已自动给各分支加括号（Notice 有提示），但结果数大时仍建议拆成单概念多次检索。
-- **OpenAlex 瞬时 502/429**：代理层偶发失败，工具自动重试（指数退避 + Retry-After）；连续失败才报 `NETWORK_ERROR`。
-- **HAL 经典专著覆盖弱**：20 世纪及以前的纸本经典（如 Ariès、van Gennep）不在开放档案，检索零命中属数据源特性——可考虑 Gallica/BNF 补充。HAL 的 `THESE`/`MEM` 为导师监督的学位论文（非同行评审），`BLOG` 最低（证据分级纪律见 `ref/hal.md`）。
-- **跨学科/人文学科主题查 pubmed 为空**：零结果输出会带 `error_type`（`--json` 同名字段）：`EMPTY_SCOPE`（openalex 探针证实主题存在、只是该库不覆盖——换库）/ `SUSPECT_SYNTAX`（降级尝试全部失败——查询本身可疑，按提示改写）/ `NO_RESULTS`（真无结果）。网络失败为 `NETWORK_ERROR` 且带 `retryable` 标记。
-- **跨学科主题**在 openalex 上可用 `--semantic`（段落式自然语言查询）避免关键词词汇偏航。
+- **兽医/小众主题覆盖**：PubMed 自由词检索对兽医学覆盖有限（专业术语高度依赖拉丁学名与 MeSH 受控词）。零结果时优先考虑 MeSH 检索（下方 busybox 示例）或换 openalex。
+
+### 零结果决策树（error_type 语义）
+
+| error_type | 含义 | 下一步 |
+|---|---|---|
+| `NO_RESULTS` | 查询有效，本库确实没有 | 放宽词形/换库（提示里给了命令） |
+| `NO_RESULTS_AFTER_REWRITE` | 自动改写后仍为零（改写链在警告里） | 换更标准术语 / MeSH / `--strict` 复测原查询 |
+| `COVERAGE_LIMITED` | 探测**经相关性验证**证实主题在别处存在 | 按提示换库；小众主题考虑专业来源 |
+| `SUSPECT_SYNTAX` | 检测到真实分隔符缺陷（引号/括号不配对） | 修 delimiter 后重试 |
+| `NETWORK_DEGRADED` | 探测网络失败，分类不可靠 | 先重试，再下结论 |
+
+### 按库入口（busybox）与 MeSH 深度参数
+
+`install-links <dir>` 生成的入口名即路由（Unix 符号链接/Windows 硬链接，**必须用库原名**如 `pubmed`，改名后路由失效）。pubmed 入口解锁 MeSH/出版类型过滤：
+
+```bash
+# 限定 MeSH 主题词（受控词表，比自由词命中率更高——物种检索强烈推荐）
+pubmed "leukogram changes" --mesh "Cats" --max 10
+pubmed "panleukopenia" --mesh "Panleukopenia, Feline; Feline panvovirus" --max 10
+
+# 限定出版类型（分号 = 概念内 OR）
+pubmed "asthma treatment" --pubtype "Randomized Controlled Trial; Meta-Analysis" --max 10
+
+# hal 入口解锁灰色文献类型
+hal "bioinformatics" --doc-type "THESE; HDR" --max 10
+```
 
 ### Step 1: 理解问题 → 拆解检索策略
 

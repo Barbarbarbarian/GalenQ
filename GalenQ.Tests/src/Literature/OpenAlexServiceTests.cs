@@ -597,6 +597,7 @@ public class OpenAlexServiceTests
             Query = "hilltop youth",
             MaxResults = 5,
             Fields = FieldScope.TitleAbstract,
+            DisableDegradation = true,
         });
 
         Assert.NotNull(capturedUrl);
@@ -622,6 +623,7 @@ public class OpenAlexServiceTests
             Query = "evolution 2020-2022",
             MaxResults = 5,
             Fields = FieldScope.TitleAbstract,
+            DisableDegradation = true,
         });
 
         Assert.NotNull(capturedUrl);
@@ -645,6 +647,7 @@ public class OpenAlexServiceTests
             Query = "covid, vaccine|booster",
             MaxResults = 5,
             Fields = FieldScope.TitleAbstract,
+            DisableDegradation = true,
         });
 
         Assert.NotNull(capturedUrl);

@@ -522,10 +522,12 @@ public class PubMedServiceTests
         Assert.Equal(26, result.TotalCount);
         Assert.Single(result.Articles);
         Assert.NotNull(result.Notice);
-        Assert.Contains("degraded automatically", result.Notice);
+        Assert.Contains("automatically relaxed", result.Notice);
         Assert.Contains("2.4", result.Notice);           // cumulative: noise tokens named even though a later step hit
-        Assert.Contains("SELECT", result.Notice);        // the reduction token that finally unlocked results
-        Assert.Contains("effective query: 'Lincoff semaglutide overweight obesity cardiovascular'", result.Notice);
+        Assert.Contains("obesity", result.Notice);       // the reduction token that finally unlocked results
+        // SELECT (all-caps trial name) is protected — never a drop candidate.
+        Assert.DoesNotContain("dropped token(s) 'SELECT'", result.Notice);
+        Assert.Contains("effective query: 'Lincoff SELECT semaglutide overweight cardiovascular'", result.Notice);
         // The effective query is L1-scoped and reported as what was actually sent.
         Assert.Contains("Lincoff[tiab]", result.RewrittenQuery);
         Assert.DoesNotContain("2.4", result.RewrittenQuery);
