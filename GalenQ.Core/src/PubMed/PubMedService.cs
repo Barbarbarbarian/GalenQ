@@ -82,6 +82,8 @@ public class PubMedService : ILiteratureService
             // L1: scope unqualified terms to title/abstract before the term reaches NCBI —
             // full-field + stemming is the main source of cross-domain pollution.
             rewritten = QueryTransformer.ForPubMed(raw, request.Fields);
+            if (request.Species is not null)
+                rewritten = $"({rewritten}) AND {SpeciesClause(request.Species)}";
             if (request.ExcludedJournals.Count > 0)
                 rewritten = $"({rewritten}) {JournalExclusion.BuildPubMedClause(request.ExcludedJournals)}";
 
@@ -168,6 +170,20 @@ public class PubMedService : ILiteratureService
             RewrittenQuery = rewritten == request.Query ? null : rewritten,
             DegradationExhausted = variants.Count > 0 && ids.Count == 0,
         };
+    }
+
+    /// <summary>
+    /// Species intent → PubMed constraint: title/abstract mention OR the MeSH organism
+    /// heading. The [mh] branch carries "indexed as being ABOUT this organism" (precise),
+    /// the [tiab] branch keeps recall for un-indexed recent work. Unknown species have no
+    /// heading — the text branch alone still constrains (never a silent no-op).
+    /// </summary>
+    private static string SpeciesClause(string species)
+    {
+        var resolved = SpeciesVocabulary.Resolve(species);
+        return resolved.MeshHeading is null
+            ? $"({resolved.TextTerm}[tiab])"
+            : $"({resolved.TextTerm}[tiab] OR \"{resolved.MeshHeading}\"[mh])";
     }
 
     /// <summary>Commentary publication types — derivative text about research (LEADER's

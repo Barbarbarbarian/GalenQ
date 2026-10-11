@@ -71,6 +71,7 @@ var maxAbstractCharsOpt = new Option<int?>("--max-abstract-chars") { Description
 var strictOpt = new Option<bool>("--strict") { Description = "Never auto-relax the query. Zero results stay zero (no degradation ladder, no full-text retry) — the query you wrote is the question. Pair with the zero-result diagnostics to decide the next move yourself." };
 var simplifyOpt = new Option<bool>("--simplify") { Description = "Pre-simplify the query before searching: strip stop-words/prepositions and keep the discriminating terms (species/disease/gene words are always kept). Prints original → simplified. Good for long natural-language queries." };
 var minRelevanceOpt = new Option<int?>("--min-relevance") { Description = "Post-filter: keep only results whose title mentions at least N of the query's key terms (default: no filtering). With N results dropped, a warning explains what was filtered and why. 1 is a useful loose floor." };
+var speciesOpt = new Option<string?>("--species") { Description = "Structured species constraint, translated per database: pubmed/europepmc get text-term OR MeSH-organism-heading, openalex gets a hard title/abstract-mention filter, other databases ignore it (warning emitted). Cannot be dropped by auto-degradation. Any form works — cat/cats/feline/kittens all resolve to the same organism." };
 searchCmd.Arguments.Add(dbArg);
 searchCmd.Arguments.Add(queryArg);
 searchCmd.Options.Add(maxOpt);
@@ -91,6 +92,7 @@ searchCmd.Options.Add(maxAbstractCharsOpt);
 searchCmd.Options.Add(strictOpt);
 searchCmd.Options.Add(simplifyOpt);
 searchCmd.Options.Add(minRelevanceOpt);
+searchCmd.Options.Add(speciesOpt);
 
 // Semantic exit codes: 0=success 1=syntax/usage 2=network/rate-limit 3=no results.
 const int ExitOk = 0;
@@ -117,8 +119,26 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     var strict = parseResult.GetValue(strictOpt);
     var simplify = parseResult.GetValue(simplifyOpt);
     var minRelevance = parseResult.GetValue(minRelevanceOpt);
+    var species = parseResult.GetValue(speciesOpt);
 
     var warnings = new List<string>();
+
+    if (!string.IsNullOrWhiteSpace(species))
+    {
+        // Structured species intent — enforced by pubmed/europepmc/openalex; other databases
+        // have no honest translation and must say so instead of silently ignoring it.
+        var resolved = SpeciesVocabulary.Resolve(species);
+        if (db is not ("all" or "pubmed" or "europepmc" or "openalex"))
+        {
+            warnings.Add($"--species '{species}' has no translation for {db} (no organism index) — constraint NOT applied there. pubmed/europepmc/openalex enforce it.");
+        }
+        else
+        {
+            warnings.Add($"--species '{species}' → organism '{resolved.TextTerm}'"
+                + (resolved.MeshHeading is null ? " (no MeSH heading known — text-term constraint only)" : $" (MeSH '{resolved.MeshHeading}')")
+                + ". Structured constraints are never dropped by auto-degradation.");
+        }
+    }
 
     if (minRelevance is < 1)
     {
@@ -174,7 +194,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
     {
         return await MergedSearchAsync(query, max, sort, brief, semantic, showScore, offset, fields.Value, fieldsRaw,
             excludedJournals, parseResult.GetValue(fieldOpt),
-            parseResult.GetValue(excludeFieldOpt), parseResult.GetValue(databasesOpt),
+            parseResult.GetValue(excludeFieldOpt), parseResult.GetValue(databasesOpt), species,
             json, explain, maxAbstractChars, warnings);
     }
 
@@ -278,6 +298,7 @@ searchCmd.SetAction(async (ParseResult parseResult, CancellationToken token) =>
             IncludeField = includeField,
             ExcludeFields = excludeFields,
             DisableDegradation = strict,
+            Species = species,
         });
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -875,6 +896,7 @@ databasesCmd.SetAction(_ =>
     Console.WriteLine("  all               Cross-database merged search — parallel fan-out, round-robin interleave, DOI/title dedup");
     Console.WriteLine("    databases: pubmed + europepmc + openalex + arxiv + hal + ia (clinicaltrials excluded: registry records rarely carry DOIs)");
     Console.WriteLine("    also: --databases subset | per-result sources + merged fields distribution | --offset unsupported (interleaved pages are not stable)");
+    Console.WriteLine("  all also: --species <term> — structured organism constraint (pubmed/europepmc: text+MeSH; openalex: text filter; cat/feline/kittens → same organism)");
     Console.WriteLine("  pubmed           PubMed — biomedical literature (NCBI)");
     Console.WriteLine("    sorts: pub_date, relevance | fields: tiab[tiab]/title/abstract | retraction: yes");
     Console.WriteLine("  europepmc         Europe PMC — biomedical literature + preprints (EMBL-EBI)");
@@ -1005,7 +1027,7 @@ static ILiteratureService? CreateService(string db)
 static async Task<int> MergedSearchAsync(
     string query, int max, string? sort, bool brief, bool semantic, bool showScore, int offset,
     FieldScope fields, string? fieldsRaw, List<string> excludedJournals,
-    string? fieldRaw, string? excludeFieldRaw, string? databasesRaw,
+    string? fieldRaw, string? excludeFieldRaw, string? databasesRaw, string? species,
     bool json, bool explain, int? maxAbstractChars, List<string> warnings)
 {
     // --databases: subset of the literature fan-out set.
@@ -1092,6 +1114,16 @@ static async Task<int> MergedSearchAsync(
         warnings.Add("--show-score surfaces citation lines for openalex-sourced results only (other databases carry no citation data).");
     if (offset > 0)
         warnings.Add("--offset is not supported in merged mode (interleaved pages are not stable); ignored.");
+    if (!string.IsNullOrWhiteSpace(species))
+    {
+        var resolvedSpecies = SpeciesVocabulary.Resolve(species);
+        var enforcers = databases.Where(d => d is "pubmed" or "europepmc" or "openalex").ToList();
+        var skippedSpecies = databases.Where(d => d is not ("pubmed" or "europepmc" or "openalex")).ToList();
+        warnings.Add($"--species '{species}' → organism '{resolvedSpecies.TextTerm}'"
+            + (resolvedSpecies.MeshHeading is null ? "" : $" (MeSH '{resolvedSpecies.MeshHeading}')")
+            + $" — enforced on {string.Join(", ", enforcers)}"
+            + (skippedSpecies.Count > 0 ? $"; no translation on {string.Join(", ", skippedSpecies)} (no organism index)." : "."));
+    }
     if (excludedJournals.Count > 0 && databases.Contains("arxiv"))
         warnings.Add("--exclude-journal has no effect on arxiv (no journal metadata); applied to the other databases.");
     if (max <= 0)
@@ -1112,6 +1144,7 @@ static async Task<int> MergedSearchAsync(
         ExcludedJournals = excludedJournals,
         Discipline = discipline,
         Databases = databases,
+        Species = species,
     });
 
     // Per-database notices and failures degrade into warnings (JSON: warnings[] + databases[]).

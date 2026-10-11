@@ -62,6 +62,8 @@ public class EuropePmcService : ILiteratureService
             // L1: scope unqualified terms to title/abstract (TITLE_ABS:) before the query reaches
             // Europe PMC — full-field search matches body text and is a pollution vector.
             var rewritten = QueryTransformer.ForEuropePmc(raw, request.Fields);
+            if (request.Species is not null)
+                rewritten = $"({rewritten}) AND {SpeciesClause(request.Species)}";
             if (request.ExcludedJournals.Count > 0)
                 rewritten = $"({rewritten}) {JournalExclusion.BuildEuropePmcClause(request.ExcludedJournals)}";
 
@@ -155,6 +157,19 @@ public class EuropePmcService : ILiteratureService
         var result = ParseSearchResponse(json, new SearchRequest { Database = "europepmc", Query = id }, null, null);
 
         return result.Articles.Count > 0 ? result.Articles[0] : null;
+    }
+
+    /// <summary>
+    /// Species intent → Europe PMC constraint: title/abstract mention OR the MESH field.
+    /// Same two-branch rationale as PubMed's [tiab] OR [mh] — the OR keeps recall when a
+    /// heading isn't matched. Unknown species constrain by text only.
+    /// </summary>
+    private static string SpeciesClause(string species)
+    {
+        var resolved = SpeciesVocabulary.Resolve(species);
+        return resolved.MeshHeading is null
+            ? $"(TITLE_ABS:{resolved.TextTerm})"
+            : $"(TITLE_ABS:{resolved.TextTerm} OR MESH:\"{resolved.MeshHeading}\")";
     }
 
     private static SearchResult ParseSearchResponse(string json, SearchRequest request, string? notice, string? rewrittenQuery)

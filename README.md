@@ -43,6 +43,12 @@ galenq search pubmed "aggression" --explain
 # Legacy full-field search (no title/abstract scoping)
 galenq search pubmed "aggression" --fields all
 
+# Structured species constraint — translated per database (text + MeSH on pubmed/europepmc,
+# hard title/abstract filter on openalex), never dropped by auto-degradation.
+# Any form works: cat/cats/feline/kittens all resolve to the same organism.
+galenq search pubmed "stress leukogram neutrophilia" --species cats --max 10
+galenq search all "panleukopenia vaccination" --species feline --max 15
+
 # Exclude journals you saw were junk last round (user-driven negative feedback)
 galenq search pubmed "bioinformatics" --exclude-journal "Gut microbes,Autoimmunity"
 

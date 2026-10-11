@@ -31,4 +31,10 @@ public class SearchRequest
     /// zero with improvement suggestions — no degradation ladder, no full-text retry. The
     /// user said exactly what they want; "results about something else" is worse than none.</summary>
     public bool DisableDegradation { get; init; }
+
+    /// <summary>Structured species constraint (--species): translated per database —
+    /// pubmed/europepmc as text-term OR MeSH-heading, openalex as a text AND, others ignore
+    /// it (the CLI warns which databases enforced it). Unlike a query token, this intent can
+    /// never be dropped by degradation.</summary>
+    public string? Species { get; init; }
 }

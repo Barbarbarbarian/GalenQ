@@ -76,6 +76,7 @@ GalenQ.sln
 galenq search <db> "<query>" [--max N] [--sort ...] [--fields tiab|title|abstract|all]
                  [--json] [--explain] [--field "..."] [--exclude-field "...;..."]
                  [--exclude-journal "A;B"] [--show-score] [--semantic] [--max-abstract-chars N]
+galenq search <db> "<query>" --species cats|feline|...   # 结构化物种约束（逐库翻译，降级不丢）
 galenq search all "<query>" [--databases pubmed,openalex,...]   # 跨库合并（其余选项同上）
 galenq fetch <db> <id> [--json] [--max-abstract-chars N]
 galenq related openalex <W-id|DOI>    # 滚雪球：related_works 图，相似度序（仅 openalex）
@@ -100,6 +101,7 @@ galenq install-links <dir>        # busybox：为每个库创建入口（Windows
 - **ref/ 是目录符号链接（单一源）**：只编辑 `SkillTemplate/ref/`，各 skill 的 `ref` 链接自动跟随——**不存在多副本同步问题**。提交里链接以 git mode `120000` 记录（target `../ref`）；若工作区被物化成实体文件，用 `git ls-files -s | grep 120000` 检查并重建链接
 - **学科元数据统一模型**：`Article.Topic/Field/Domain` 保留各库原生标签（OpenAlex topics / arXiv groups / HAL domains），**不做跨库 crosswalk**；新库适配器映射进同名字段
 - **跨库合并检索**（`MergedSearchService`）：扇出 5 个文献库（clinicaltrials 不参与——注册库无 DOI 可并），按各库名次轮转交错；去重判定统一走 `ArticleDeduplication`（与 OpenAlex 库内折叠同源）；重复记录**只补空字段**（PMID/引用数/学科），撤稿信号跨库**取或**；`--field` 按各库分类体系独立解析，某库不认识则该库跳过（警告），全部不认识才报用法错误
+- **结构化意图维度**（`--species`）：意图进 `SearchRequest.Species`，逐库翻译（pubmed `(cats[tiab] OR "Cats"[mh])`、epmc `(TITLE_ABS:cats OR MESH:"Cats")`、openalex `title_and_abstract.search:` 过滤子句；arxiv/hal/ia/clinicaltrials 跳过+警告），`SpeciesVocabulary` 把 cat/feline/kittens 归一到同一物种；**降级梯子永不触碰结构化约束**。新维度优先走此模式（能力协商+透明翻译），不做字符串 DSL
 - **`--json` 契约 snake_case**（`[JsonPropertyName]` 显式标注），只做 additive 扩展，不改已发布字段名
 - **L1 字段注入**：`QueryTransformer` 按库注入（pubmed `[tiab]`、epmc `TITLE_ABS:`、arxiv `abs:`、hal `title_t:/abstract_t:`）；已限定词/布尔算子/裸年份透传；新增库要么给语法表要么默认 `fields=all` 透传
 - **测试模式**：`CapturingHandler`（断言 URL 编码子串，`%3A`=冒号）+ `MockHttpHandler` + `SequenceHandler`（重试序列）；CLI 层（Program.cs）不做单测，靠发布后 live 冒烟

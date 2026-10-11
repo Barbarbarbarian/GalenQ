@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，定位是 **scholarly literature search — discover literature and the connections across disciplines**。检索六个公开学术数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex、arXiv、HAL），支持跨库合并检索（`search all`：并行扇出 + 轮转交错 + DOI/标题去重 + 元数据互补），面向 agent-first 使用：输出可管道、有 `--json` 结构化契约、语义化退出码、丰富的认知提示。
+GalenQ 是一个 MCP + CLI 双接口的 .NET 项目，定位是 **agent-first scholarly search — discover literature and the connections across disciplines**（生于生物医学，为所有学科间的碰撞而建）。检索七个公开学术数据库（PubMed、Europe PMC、ClinicalTrials.gov、OpenAlex、arXiv、HAL、Internet Archive 全文），支持跨库合并检索（`search all`：并行扇出 + 轮转交错 + DOI/标题去重 + 元数据互补），面向 agent-first 使用：输出可管道、有 `--json` 结构化契约、语义化退出码、丰富的认知提示。
 
 ## 环境要求
 
@@ -41,13 +41,15 @@ GalenQ.sln
 │       ├── ClinicalTrials/             # ClinicalTrialsService (NLM v2, JSON)
 │       └── Arxiv/                      # ArxivService（Atom XML）+ ArxivGroups（7 组映射）
 │       └── Hal/                        # HalService（Solr JSON）+ HalDomains（10+2 域映射）
+│       └── InternetArchive/            # IaService（search-inside 全文 JSON + metadata）
 ├── GalenQ.CLI/                         # AOT 控制台应用 (System.CommandLine 3.0-preview)
 ├── GalenQ.MCP/                         # AOT MCP 服务器 (ModelContextProtocol SDK)
 ├── GalenQ.Tests/                       # xUnit 测试（按 Service 分文件 + Transformation/）
 ├── SkillTemplate/                      # Agent Skill 模板
 │   ├── biomed-qa/                      # 快速问答工作流（ref、glossary → ../同名目录 符号链接）
 │   ├── evidence-based-medicine-research/
-│   ├── ref/                            # 唯一源：所有数据库参考文档（两 skill 的 ref 链接到此）
+│   ├── cross-disciplinary-research/    # 跨学科检索工作流（分层换词表/选库策略/桥验证）
+│   ├── ref/                            # 唯一源：所有数据库参考文档（各 skill 的 ref 链接到此）
 │   └── glossary/                       # 唯一源：术语表等静态资源（epidemiology.html）
 ├── Publish.ps1
 ├── Directory.Build.props               # 版本号唯一来源
@@ -66,6 +68,7 @@ GalenQ.sln
 | ClinicalTrials | `ClinicalTrialsService` | v2 REST (JSON) | 否 | — |
 | arXiv | `ArxivService` | Atom API (XML) | 无 key 体系（IP 级限流） | 组级 `--field`、submittedDate 年份过滤 |
 | HAL | `HalService` | Solr REST (JSON) | 否 | 域级 `--field`、`document_type`（THESE/COUV/HDR 等灰色文献）、producedDate 年份过滤 |
+| Internet Archive | `IaService` | search-inside JSON + metadata API | 否 | **书内全文检索**（页级命中+snippet）、无 L1（透传）——公版书/学位论文/自出版灰色文献 |
 
 ## CLI 要点（0.9.x 表面）
 
@@ -73,14 +76,18 @@ GalenQ.sln
 galenq search <db> "<query>" [--max N] [--sort ...] [--fields tiab|title|abstract|all]
                  [--json] [--explain] [--field "..."] [--exclude-field "...;..."]
                  [--exclude-journal "A;B"] [--show-score] [--semantic] [--max-abstract-chars N]
+galenq search <db> "<query>" --species cats|feline|...   # 结构化物种约束（逐库翻译，降级不丢）
 galenq search all "<query>" [--databases pubmed,openalex,...]   # 跨库合并（其余选项同上）
 galenq fetch <db> <id> [--json] [--max-abstract-chars N]
 galenq related openalex <W-id|DOI>    # 滚雪球：related_works 图，相似度序（仅 openalex）
 galenq cited openalex <W-id|DOI>      # 想法扩散：引用者按学科分布，跨域引用者打标（仅 openalex）
 galenq databases     # 逐库特性矩阵
+galenq install-links <dir>        # busybox：为每个库创建入口（Windows 硬链接·零特权同卷；Unix 符号链接；失败降级复制；入口名 Win 带 .exe / Unix 裸名）
 ```
 
-退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。`search all`：全库失败=2，合并后零结果=3，单库失败降级为警告。
+**Busybox 入口（argv[0] 路由）**：exe 以库名复制/硬链接后（`pubmed.exe`、`hal.exe`…）直接调用即等价 `search <db>`，并暴露库专属深度参数——pubmed `--mesh`/`--pubtype`、hal `--doc-type`（多值分号分隔、概念内 OR，以 AND 并入查询；`[mh]`/`[pt]`/`docType_s:` 走 L1 透传）。每入口独立 `--help`；`GalenQ`/未知名回退主界面，`search <db>` 老路径零破坏。路由必须读 `Environment.GetCommandLineArgs()[0]`（不能用 `ProcessPath`——会解析回真实文件）。
+
+退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。`search all`：全库失败=2，合并后零结果=3，单库失败降级为警告。零结果细分 `error_type`（`NO_RESULTS`/`SUSPECT_SYNTAX`/`EMPTY_SCOPE`/`NETWORK_DEGRADED`，探针失败绝不报 SUSPECT_SYNTAX）；网络失败 `error_type=NETWORK_ERROR` + `retryable`，提示区分限速（429/503）与网关故障（502/504）。
 
 ## MCP 工具
 
@@ -91,9 +98,10 @@ galenq databases     # 逐库特性矩阵
 
 - **AOT 编译**：CLI/MCP `<PublishAot>true`，Core 不直接 AOT；JSON 一律源生成器或 `JsonDocument`，禁反射序列化
 - **HTTP 一律走 `HttpRetry.GetStringWithRetryAsync`**（429/503 + Retry-After + 退避重试），不要直接 `GetStringAsync`
-- **ref/ 是目录符号链接（单一源）**：只编辑 `SkillTemplate/ref/`，两个 skill 的 `ref` 链接自动跟随——**不存在多副本同步问题**。提交里链接以 git mode `120000` 记录（target `../ref`）；若工作区被物化成实体文件，用 `git ls-files -s | grep 120000` 检查并重建链接
+- **ref/ 是目录符号链接（单一源）**：只编辑 `SkillTemplate/ref/`，各 skill 的 `ref` 链接自动跟随——**不存在多副本同步问题**。提交里链接以 git mode `120000` 记录（target `../ref`）；若工作区被物化成实体文件，用 `git ls-files -s | grep 120000` 检查并重建链接
 - **学科元数据统一模型**：`Article.Topic/Field/Domain` 保留各库原生标签（OpenAlex topics / arXiv groups / HAL domains），**不做跨库 crosswalk**；新库适配器映射进同名字段
 - **跨库合并检索**（`MergedSearchService`）：扇出 5 个文献库（clinicaltrials 不参与——注册库无 DOI 可并），按各库名次轮转交错；去重判定统一走 `ArticleDeduplication`（与 OpenAlex 库内折叠同源）；重复记录**只补空字段**（PMID/引用数/学科），撤稿信号跨库**取或**；`--field` 按各库分类体系独立解析，某库不认识则该库跳过（警告），全部不认识才报用法错误
+- **结构化意图维度**（`--species`）：意图进 `SearchRequest.Species`，逐库翻译（pubmed `(cats[tiab] OR "Cats"[mh])`、epmc `(TITLE_ABS:cats OR MESH:"Cats")`、openalex `title_and_abstract.search:` 过滤子句；arxiv/hal/ia/clinicaltrials 跳过+警告），`SpeciesVocabulary` 把 cat/feline/kittens 归一到同一物种；**降级梯子永不触碰结构化约束**。新维度优先走此模式（能力协商+透明翻译），不做字符串 DSL
 - **`--json` 契约 snake_case**（`[JsonPropertyName]` 显式标注），只做 additive 扩展，不改已发布字段名
 - **L1 字段注入**：`QueryTransformer` 按库注入（pubmed `[tiab]`、epmc `TITLE_ABS:`、arxiv `abs:`、hal `title_t:/abstract_t:`）；已限定词/布尔算子/裸年份透传；新增库要么给语法表要么默认 `fields=all` 透传
 - **测试模式**：`CapturingHandler`（断言 URL 编码子串，`%3A`=冒号）+ `MockHttpHandler` + `SequenceHandler`（重试序列）；CLI 层（Program.cs）不做单测，靠发布后 live 冒烟

@@ -29,6 +29,11 @@ galenq search all "protein folding" --databases pubmed,openalex,arxiv --json
 # AI 语义搜索（仅 openalex，适合整句自然语言查询）
 galenq search openalex "how does the brain predict words during conversation" --semantic
 
+# 结构化物种约束——逐库翻译（pubmed/europepmc 走题摘词+MeSH 受控词，openalex 走题摘硬过滤），
+# 且永不被自动降级丢弃；cat/cats/feline/kittens 任意形态都归一到同一物种
+galenq search pubmed "stress leukogram neutrophilia" --species cats --max 10
+galenq search all "panleukopenia vaccination" --species feline --max 15
+
 # 检索临床试验
 galenq search clinicaltrials "COVID-19 vaccine" --max 5
 

@@ -135,6 +135,27 @@ public class OpenAlexService : ILiteratureService
         if (effectiveYearFilter is not null)
             filterClauses.Add($"publication_year:{effectiveYearFilter}");
 
+        // Species intent → text-level hard constraint. OpenAlex has no organism facet: the
+        // clause demands a title/abstract mention, the closest honest translation (a bare
+        // search-term AND would also match "the authors thank their cat" in the full text).
+        // As a filter clause it composes with BOTH search modes and SURVIVES the relax ladder
+        // — the constraint cannot be degraded away.
+        string? speciesNote = null;
+        if (request.Species is not null)
+        {
+            if (request.Semantic)
+            {
+                speciesNote = "--species is not supported with --semantic (OpenAlex limitation); constraint NOT applied.";
+            }
+            else
+            {
+                var sTerm = SpeciesVocabulary.Resolve(request.Species).TextTerm
+                    .Replace(',', ' ').Replace('|', ' ');
+                filterClauses.Add($"title_and_abstract.search:{sTerm}");
+                speciesNote = $"species '{request.Species}' applied as a hard title/abstract-mention filter — OpenAlex has no organism facet, this is a text-level constraint only.";
+            }
+        }
+
         var searchParam = request.Semantic ? "search.semantic" : "search";
         var page = request.Offset > 0 ? (request.Offset / request.MaxResults) + 1 : 1;
         string url;
@@ -192,6 +213,9 @@ public class OpenAlexService : ILiteratureService
 
         if (fieldNotAppliedNotice is not null)
             notice = notice is null ? fieldNotAppliedNotice : $"{notice} {fieldNotAppliedNotice}";
+
+        if (speciesNote is not null)
+            notice = notice is null ? speciesNote : $"{notice} {speciesNote}";
 
         if (orParenthesized)
         {

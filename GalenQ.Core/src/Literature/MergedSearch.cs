@@ -33,6 +33,11 @@ public sealed class MergedSearchRequest
 
     /// <summary>Subset of databases to fan out to; null = all literature databases.</summary>
     public IReadOnlyList<string>? Databases { get; init; }
+
+    /// <summary>Structured species constraint, passed through to every database's own
+    /// translation (enforced by pubmed/europepmc/openalex; the rest ignore it — the CLI
+    /// reports which is which).</summary>
+    public string? Species { get; init; }
 }
 
 public sealed class MergedArticle
@@ -147,6 +152,7 @@ public sealed class MergedSearchService
                     ExcludedJournals = db == "arxiv" ? [] : request.ExcludedJournals,
                     IncludeField = scope?.IncludeField,
                     ExcludeFields = scope?.ExcludeFields ?? [],
+                    Species = request.Species,
                 });
                 outcome = new MergedDatabaseOutcome
                 {

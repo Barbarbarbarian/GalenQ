@@ -119,6 +119,13 @@ bin/GalenQ search openalex 'serum amyloid A cats kinetics half-life monitoring t
 `install-links <dir>` 生成的入口名即路由（Unix 符号链接/Windows 硬链接，**必须用库原名**如 `pubmed`，改名后路由失效）。pubmed 入口解锁 MeSH/出版类型过滤：
 
 ```bash
+# ── 跨库结构化物种约束（推荐先于查询词使用）──
+# --species 是结构化意图而非查询 token：逐库翻译（pubmed/europepmc = 题摘词 OR MeSH 属于
+# 该生物的受控词；openalex = 题摘硬过滤；其余库跳过并警告），且永不被自动降级丢弃。
+# cat/cats/feline/kittens 等任意形态都解析到同一物种。
+GalenQ search pubmed "stress leukogram neutrophilia" --species cats --max 10
+GalenQ search all "dehydration clinical signs" --species feline --max 15
+
 # 限定 MeSH 主题词（受控词表，比自由词命中率更高——物种检索强烈推荐）
 pubmed "leukogram changes" --mesh "Cats" --max 10
 pubmed "panleukopenia" --mesh "Panleukopenia, Feline; Feline panvovirus" --max 10
