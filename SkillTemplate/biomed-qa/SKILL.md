@@ -26,6 +26,7 @@ read_when:
 > - `clinicaltrials` → ClinicalTrials.gov v2 API
 > - `openalex` → OpenAlex API（OurResearch）
 > - `hal` → HAL（法国国家开放档案，全学科 + 学位论文/书章/报告等灰色文献；语法见 `ref/hal.md`）
+> - `ia` → Internet Archive search-inside API（**书内全文检索**：公版书/学位论文/自出版等灰色文献的页级命中；语法见 `ref/ia.md`）
 > - `all` → 跨库合并检索（并行扇出 pubmed/europepmc/openalex/arxiv/hal/ia，按 DOI/标题去重，逐条带 `sources` 标记）
 > 结果即官方原始数据。少量增强以避免误导：未加字段限定的词自动限定到标题+摘要（`--fields tiab` 默认，`--fields all` 退回全字段；openalex 同样把年份转硬过滤、附引用计数、提供 `--sort cited_recent`）。撤稿/关注表达文献在标题后标记 `[RETRACTED]`/`[EXPRESSION OF CONCERN]`（pubmed/europepmc；openalex 无撤稿数据）。pubmed/europepmc 逐条透传 `Publication types:`（RCT/Review/Comment——证据分级依据），pubmed 默认按 relevance 排序且评论类文章自动排在原始研究之后。零结果自动降级（见"已知怪癖与降级策略"）。openalex 额外暴露学科维度：逐条 topic/field/domain、`Fields:` 分布行、`--field` 学科锚定与 `related_works`（跨学科联系发现）。`--explain` 查看改写，`--json` 结构化输出，`--exclude-journal` 排除上一轮发现的垃圾期刊（刊名需按输出原样复制）。
 

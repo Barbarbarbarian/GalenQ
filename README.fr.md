@@ -25,6 +25,20 @@ galenq search openalex "machine learning" --max 5
 # Recherche sémantique IA (openalex uniquement, requêtes d'une phrase)
 galenq search openalex "how does the brain predict words during conversation" --semantic
 
+# Recherche fusionnée multi-bases : 6 bases littéraires en parallèle, intercalées,
+# dédupliquées par DOI/titre (sources par résultat, distribution des disciplines)
+galenq search all "protein folding" --max 15
+galenq search all "panleukopenia vaccination" --species feline --max 15
+
+# Contrainte d'espèce structurée (--species) : traduite par base (texte + MeSH sur
+# pubmed/europepmc, filtre titre/résumé sur openalex), jamais abandonnée par la dégradation
+galenq search pubmed "stress leukogram neutrophilia" --species cats --max 10
+
+# Boule de neige citationnelle : les voisins algorithmiques d'un travail (openalex)
+galenq related openalex W3161425918
+# Diffusion des idées : qui cite un travail, par discipline (openalex)
+galenq cited openalex W3161425918 --max 20
+
 # Rechercher des essais cliniques
 galenq search clinicaltrials "COVID-19 vaccine" --max 5
 
@@ -69,7 +83,10 @@ dotnet test
 | `pubmed` | 36M+ citations biomédicales | Facultative (3→10 req/s) | relevance, pub_date |
 | `europepmc` | 40M+ notices + prépublications | Non | relevance, pub_date, cited |
 | `clinicaltrials` | 500K+ essais cliniques | Non | relevance |
-| `openalex` | 250M+ travaux scientifiques | Non (facturation à l'usage) | relevance, pub_date, cited, cited_recent |
+| `openalex` | 250M+ travaux scientifiques, toutes disciplines | Non (facturation à l'usage) | relevance, pub_date, cited, cited_recent |
+| `arxiv` | Prépublications physique, maths, informatique, q-bio | Non (limitation par IP) | relevance, pub_date |
+| `hal` | Archive ouverte française, toutes disciplines + littérature grise | Non | relevance, newest |
+| `ia` | Internet Archive : recherche plein texte DANS les livres (domaine public, thèses, rapports) | Non | relevance |
 
 ## Guide de tri (et ses pièges)
 

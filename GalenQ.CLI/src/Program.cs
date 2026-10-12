@@ -54,7 +54,7 @@ var searchCmd = new Command("search", "Search academic literature");
 var dbArg = new Argument<string>("database") { Description = "Database name (e.g. pubmed, europepmc) or 'all' for cross-database merged search" };
 var queryArg = new Argument<string>("query") { Description = "Search query" };
 var maxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum number of results" };
-var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order. Support varies by database: pubmed=pub_date,relevance; europepmc=pub_date,cited; clinicaltrials=pub_date,relevance; openalex=pub_date,cited,cited_recent; hal=newest,relevance. Unrecognized values fall back to relevance with a notice. See 'galenq databases'." };
+var sortOpt = new Option<string?>("--sort", "-s") { Description = "Sort order. Support varies by database: pubmed=pub_date,relevance; europepmc=pub_date,cited; clinicaltrials=pub_date,relevance; openalex=pub_date,cited,cited_recent; hal=newest,relevance; ia=relevance. Unrecognized values fall back to relevance with a notice. See 'galenq databases'." };
 var briefOpt = new Option<bool>("--no-abstract", "-n") { Description = "Hide abstracts, show only metadata" };
 var semanticOpt = new Option<bool>("--semantic") { Description = "Use AI semantic search (openalex only). Best for paragraph-length queries." };
 var offsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };

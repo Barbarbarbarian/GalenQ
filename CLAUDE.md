@@ -70,12 +70,13 @@ GalenQ.sln
 | HAL | `HalService` | Solr REST (JSON) | 否 | 域级 `--field`、`document_type`（THESE/COUV/HDR 等灰色文献）、producedDate 年份过滤 |
 | Internet Archive | `IaService` | search-inside JSON + metadata API | 否 | **书内全文检索**（页级命中+snippet）、无 L1（透传）——公版书/学位论文/自出版灰色文献 |
 
-## CLI 要点（0.9.x 表面）
+## CLI 要点（0.14.x 表面）
 
 ```bash
 galenq search <db> "<query>" [--max N] [--sort ...] [--fields tiab|title|abstract|all]
                  [--json] [--explain] [--field "..."] [--exclude-field "...;..."]
                  [--exclude-journal "A;B"] [--show-score] [--semantic] [--max-abstract-chars N]
+galenq search <db> "<query>" [--strict] [--simplify] [--min-relevance N]   # 严格模式/预简化/相关性过滤
 galenq search <db> "<query>" --species cats|feline|...   # 结构化物种约束（逐库翻译，降级不丢）
 galenq search all "<query>" [--databases pubmed,openalex,...]   # 跨库合并（其余选项同上）
 galenq fetch <db> <id> [--json] [--max-abstract-chars N]
@@ -87,11 +88,11 @@ galenq install-links <dir>        # busybox：为每个库创建入口（Windows
 
 **Busybox 入口（argv[0] 路由）**：exe 以库名复制/硬链接后（`pubmed.exe`、`hal.exe`…）直接调用即等价 `search <db>`，并暴露库专属深度参数——pubmed `--mesh`/`--pubtype`、hal `--doc-type`（多值分号分隔、概念内 OR，以 AND 并入查询；`[mh]`/`[pt]`/`docType_s:` 走 L1 透传）。每入口独立 `--help`；`GalenQ`/未知名回退主界面，`search <db>` 老路径零破坏。路由必须读 `Environment.GetCommandLineArgs()[0]`（不能用 `ProcessPath`——会解析回真实文件）。
 
-退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。`search all`：全库失败=2，合并后零结果=3，单库失败降级为警告。零结果细分 `error_type`（`NO_RESULTS`/`SUSPECT_SYNTAX`/`EMPTY_SCOPE`/`NETWORK_DEGRADED`，探针失败绝不报 SUSPECT_SYNTAX）；网络失败 `error_type=NETWORK_ERROR` + `retryable`，提示区分限速（429/503）与网关故障（502/504）。
+退出码：0 成功 · 1 用法错误 · 2 网络/限速 · 3 无结果。通知/警告走 stderr（`--json` 时进 `warnings[]`）。`search all`：全库失败=2，合并后零结果=3，单库失败降级为警告。零结果细分 `error_type`（`NO_RESULTS`/`NO_RESULTS_AFTER_REWRITE`/`COVERAGE_LIMITED`/`SUSPECT_SYNTAX`/`NETWORK_DEGRADED`；探针经相关性验证才报 COVERAGE_LIMITED，探针失败绝不报 SUSPECT_SYNTAX，SUSPECT_SYNTAX 仅限可检测的分隔符缺陷——查询长度不是语法错误）；网络失败 `error_type=NETWORK_ERROR` + `retryable`，提示区分限速（429/503）与网关故障（502/504）。
 
 ## MCP 工具
 
-- `search_literature(database, query, maxResults, sort, semantic)` / `fetch_article(database, id)`
+- `search_literature(database, query, maxResults, sort, semantic, offset)` / `fetch_article(database, id)`（七库含 ia）
 - **已知差距**：MCP 面未暴露 CLI 的 `--field`/`--json`/学科元数据等新能力（需求未证实前不补）
 
 ## 关键约定
